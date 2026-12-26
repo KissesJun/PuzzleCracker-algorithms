@@ -1,4 +1,6 @@
-const HOLD_MS = 300;
+import { t } from './photo-text.js';
+
+const HOLD_MS = 200;
 const MARGIN = 8;
 
 function cutout(width, height, outline, region) {
@@ -35,11 +37,12 @@ export function bindPreview(button, { width, height, outline, region, onTap, onO
   const image = button.querySelector('img');
   const expand = button.querySelector('span');
   image.draggable = false;
-  expand.title = '查看原图';
-  button.title = '轻点标记位置，按住查看原图';
+  expand.title = t('查看原图');
+  button.dataset.originalLabel = t('原图');
+  button.title = t('轻点标记位置，按住查看原图');
   button.setAttribute(
     'aria-description',
-    '轻点标记位置，按住空格或回车对比原图，Shift 加回车展开原图。',
+    t('轻点标记位置，按住空格或回车对比原图，Shift 加回车展开原图。'),
   );
   button.setAttribute('aria-keyshortcuts', 'Shift+Enter');
   const mask = cutout(width, height, outline, region);
@@ -72,7 +75,15 @@ export function bindPreview(button, { width, height, outline, region, onTap, onO
       if (mask) image.style.maskSize = 'contain, 100% 100%';
       button.classList.add('show-original');
     }, HOLD_MS);
-    press = { id: event.pointerId, x: event.clientX, y: event.clientY, held: false, key, timer, events };
+    press = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      held: false,
+      key,
+      timer,
+      events,
+    };
     window.addEventListener('blur', cancel, { signal });
     document.addEventListener('visibilitychange', cancel, { signal });
     // A new match can re-render the sidebar during a press. End the

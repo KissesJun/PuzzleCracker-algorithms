@@ -1,4 +1,5 @@
 import { cellAt, footprint } from './analysis.mjs';
+import { cellName, viewName } from './i18n.js';
 import { drawProjection } from './projection.js';
 import { ViewLeaders } from './leaders.js';
 
@@ -283,7 +284,7 @@ export class BoardMap {
       const ys = pixels.map((p) => p[1]);
       const t = 0.28 + 0.42 * ((i + 1) / (layers.length + 1));
       const y = (1 - t) * Math.min(...ys) + t * Math.max(...ys);
-      const pos = label(x, y, '补拍 ' + v.index, color);
+      const pos = label(x, y, viewName(v.index), color);
       anchors.push({ id: v.id, ...pos, color });
     }
     this.leaders.update(canvas, anchors);
@@ -320,7 +321,7 @@ export class BoardMap {
       c.stroke();
       c.restore();
       if (x < 0 || y < 0 || x > w || y > h) return;
-      const text = `${row} 行 · ${col} 列`;
+      const text = cellName({ row, col });
       const half = labelWidth(text) / 2;
       const lx = labelX(x, half);
       const ly = locateLabel(

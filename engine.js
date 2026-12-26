@@ -53,7 +53,7 @@ function release() {
 
 async function solve(action, first, second, cellWidth, useFrame) {
   clearTimeout(idle);
-  if (!worker) notify('loading', '正在启动本地引擎，首次需下载约 30 MB');
+  if (!worker) notify('loading', '引擎加载中…');
   await cache;
   worker ??= new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
   return new Promise((resolve, reject) => {
