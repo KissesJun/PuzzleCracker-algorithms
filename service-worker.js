@@ -1,12 +1,12 @@
-const VERSION = '2021215ea4d007fe07df';
+const VERSION = '3c07ff3de7ee373ce260';
 const FILES = {
   "analysis.mjs": "sha256-3uTMbeYs6+zP4ZWHFSgJ7/ukpn/2ezmBMRKD+JmnDQM=",
-  "app.js": "sha256-9VwWVHZiw69hUcsY28kDrjn0a/HrsDeNveouVrwzJ1c=",
+  "app.js": "sha256-bUVwHsi1gzrUuYsNTbTr/Rr1SGA6TpyWQP8Iw+wWfBQ=",
   "canvas.js": "sha256-jtyRnha13MET7qgc7q5wrkmY9E8+O8McDGYpfPzzuEg=",
-  "classic.css": "sha256-3HO4n9qtXzEvW+4+qscfwWPh97h3XmHnYUGXWVJD5CM=",
+  "classic.css": "sha256-5e0oOOZjySHw+xFIxGpBHxd82W0uuUMLsa1qPxLtyrk=",
   "engine.js": "sha256-n72gcBfTr5PcIkpdu/3MGcqN5L4FaVjPGPc39w3vigE=",
   "icons.js": "sha256-5nJX+8UfQCHGUnE61Y4Jz3yuR4qX9jukf4fNo2tR/qc=",
-  "index.html": "sha256-P2WIOoKBagwAzQwkHA1Q7Ut6UkD0jMuM2Y6huu34hIc=",
+  "index.html": "sha256-bqvLuM6nOulycBdQsFWRW5870Lskk/OrmHpuzd2lkeY=",
   "leaders.js": "sha256-1onTEbN5TnS4KXaOMh+hhDB6S0sesXb7HCCPObP7mC0=",
   "logo.svg": "sha256-aRFnrW8Om4EG+dW0nOMn9p9nqeHGPEnxLqEyTdFIxsw=",
   "panels.js": "sha256-juTkNKQmmzhhuHTW6CTv9+yUkVbuKMqn7aQxfUUpG5w=",
@@ -36,7 +36,7 @@ const FILES = {
   "solver.json": "sha256-9V4GIMdJjB6ps38HwT/IPCGU3FzmScO3eJxDLtP+7bA=",
   "store.js": "sha256-gBI/Olmngv0gv78/VcdZzSVpWktcimwhlOpuPm4NRYM=",
   "style.css": "sha256-VU9P5Dg8j0eBpVizUfwQfuGsLhvi7wDkNZDJJYqsWPM=",
-  "theme.js": "sha256-EWm4lZJTOqfo0m2cBbqzAno2HUKZV2z2Ouo4IbvwBGg=",
+  "theme.js": "sha256-t38O7R7LTkfca9f+7mfEf3Q00FN6yCCXbd+ykiFwOMc=",
   "worker.js": "sha256-8ohirD2RZw46JOtf6hoFtwnSIwQJlWQiB5vn8LIat9o=",
   "workspace.js": "sha256-sJIRwgp0pYD3BAAG/BNBHna3eHhBkAFyuZzsiwKH0eE="
 };
@@ -54,17 +54,36 @@ const assets = new Map(
   ]),
 );
 
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches
-      .open(CACHE)
-      .then((cache) =>
-        cache.addAll(
-          [...assets].map(([url, integrity]) => new Request(url, { integrity, cache: 'no-cache' })),
-        ),
-      ),
-  );
-});
+// A color change should not cost another 30 MB of mobile data. Only copy
+// assets whose bytes still match the new manifest. Leave the active cache
+// and the current page alone if any new file fails its integrity check.
+async function install() {
+  const previousName = (await caches.keys()).find((n) => n.startsWith(PREFIX) && n !== CACHE);
+  const previous = previousName && (await caches.open(previousName));
+  const next = await caches.open(CACHE);
+  const download = [];
+  try {
+    for (const [url, integrity] of assets) {
+      const prior = previous && (await previous.match(url));
+      if (prior?.ok) {
+        const bytes = await prior.clone().arrayBuffer();
+        const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+        if ('sha256-' + btoa(String.fromCharCode(...digest)) === integrity) {
+          await next.put(url, prior);
+          continue;
+        }
+      }
+      download.push(new Request(url, { integrity, cache: 'no-cache' }));
+    }
+    await next.addAll(download);
+  } catch (error) {
+    await caches.delete(CACHE);
+    throw error;
+  }
+  // Keep active tabs open. The next user-initiated reload gets the new UI.
+  await self.skipWaiting();
+}
+self.addEventListener('install', (event) => event.waitUntil(install()));
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(

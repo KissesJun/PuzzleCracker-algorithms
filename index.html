@@ -5,7 +5,10 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>拼图定位台 · PuzzleCracker</title>
     <meta name="theme-color" content="#215995" />
-    <meta name="description" content="拍一块拼片，在整图上找到行列。支持多张底图、网格和历史回看，照片在设备上处理。" />
+    <meta
+      name="description"
+      content="拍一块拼片，在整图上找到行列。支持多张底图、网格和历史回看，照片在设备上处理。"
+    />
     <script src="./theme.js"></script>
     <link rel="stylesheet" href="./style.css" />
     <link rel="stylesheet" href="./classic.css" />
@@ -21,9 +24,41 @@
         <button id="projects" aria-label="切换拼图"></button>
         <span class="spacer"></span>
         <span id="saved" role="status">正在读取本机记录</span>
-        <button id="appearance" aria-label="换肤" title="切换到清爽蓝">
-          <i data-icon="palette"></i><span>换肤</span>
-        </button>
+        <div class="color-anchor">
+          <button
+            id="appearance"
+            aria-label="修改颜色"
+            title="修改颜色"
+            aria-expanded="false"
+            aria-controls="colorPicker"
+            aria-haspopup="dialog"
+          >
+            <i data-icon="palette"></i><span>修改颜色</span>
+          </button>
+          <section id="colorPicker" role="dialog" aria-labelledby="colorTitle" hidden>
+            <div class="color-head">
+              <h2 id="colorTitle">修改颜色</h2>
+              <span id="colorName" aria-live="polite"></span>
+              <button id="doneColor" class="primary">完成</button>
+            </div>
+            <div id="swatches" role="group" aria-label="预设颜色"></div>
+            <div class="color-tools">
+              <label class="color-native">
+                <input type="color" id="customColor" aria-label="自定义颜色" value="#215995" />
+                自定义
+              </label>
+              <input
+                id="hexColor"
+                aria-label="十六进制颜色值"
+                spellcheck="false"
+                autocomplete="off"
+                maxlength="7"
+                value="#215995"
+              />
+              <button id="resetColor" class="outline">恢复默认</button>
+            </div>
+          </section>
+        </div>
         <button
           id="help"
           class="icon"

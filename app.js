@@ -428,7 +428,6 @@ const actions = {
     ),
 };
 const unlocked = [
-  'appearance',
   'close',
   'focus',
   'more',
@@ -448,7 +447,7 @@ const unlocked = [
 ];
 document.addEventListener('click', (e) => {
   const button = e.target.closest('button');
-  if (!button || button.closest('.photo-preview')) return;
+  if (!button || button.closest('.photo-preview, .color-anchor')) return;
   const d = button.dataset;
   const action = d.do || button.id;
   if (busy && !unlocked.includes(action) && !d.key && !d.view && !d.inspect) {
