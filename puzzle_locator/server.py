@@ -28,6 +28,10 @@ TYPES = {
 
 class LocalServer(ThreadingHTTPServer):
     allow_reuse_address = False
+    # Several browser tabs can request the entire ES module graph at once.
+    # Windows rejects excess connections when the default listen queue fills.
+    # Image processing remains serialized by the separate semaphore below.
+    request_queue_size = 64
 
     def __init__(self, port):
         cv.setNumThreads(4)

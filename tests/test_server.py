@@ -1,8 +1,9 @@
 import json
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPConnection
 from io import BytesIO
-from threading import Thread
+from threading import Barrier, Thread
 from unittest.mock import patch
 
 from PIL import Image
@@ -63,6 +64,19 @@ class ServerTests(unittest.TestCase):
         with patch("sys.argv", argv), patch("webbrowser.open") as launch, patch("builtins.print"):
             main()
             launch.assert_called_once_with(f"http://{HOST}:{self.port}/")
+
+    def test_multiple_tabs_load_modules_together(self):
+        paths = ["/", "/theme.js", "/app.js", "/canvas.js", "/preview.js", "/classic.css"] * 4
+        ready = Barrier(len(paths), timeout=15)
+
+        def load(path):
+            ready.wait()
+            body, mime = self.request(path)
+            self.assertTrue(body)
+            self.assertIn("text/", mime)
+
+        with ThreadPoolExecutor(max_workers=len(paths)) as pool:
+            list(pool.map(load, paths))
 
     def test_rgb_samples_are_exact_rectangles(self):
         board, _ = self.request("/sample/board")
