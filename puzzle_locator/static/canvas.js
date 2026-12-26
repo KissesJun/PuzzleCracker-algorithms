@@ -1,7 +1,55 @@
-import { cellAt } from './analysis.mjs';
+import { cellAt, footprint } from './analysis.mjs';
+import { drawProjection } from './projection.js';
+import { ViewLeaders } from './leaders.js';
 
 const colors = ['#5ce7bf', '#ffca5b', '#68c2ff', '#f298fb', '#ff9876'];
 const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
+
+// Work in canvas CSS pixels so mobile toolbar scaling and long titles are included.
+function locateLabel(canvas, { x, y, top, bottom }, { lx, half, minY, maxY }) {
+  const stage = canvas.getBoundingClientRect();
+  const controls = [...canvas.parentElement.querySelectorAll('.floating:not([hidden])')].map(
+    (el) => {
+      const r = el.getBoundingClientRect();
+      return {
+        el,
+        left: r.left - stage.left,
+        right: r.right - stage.left,
+        top: r.top - stage.top,
+        bottom: r.bottom - stage.top,
+        height: r.height,
+      };
+    },
+  );
+  const overlaps = (r, cx, cy, hw, hh) =>
+    cx + hw > r.left && cx - hw < r.right && cy + hh > r.top && cy - hh < r.bottom;
+  const upper = controls.filter((r) => r.top < stage.height / 2);
+  const lower = controls.filter((r) => r.top >= stage.height / 2);
+  const start = Math.max(0, ...upper.map((r) => r.bottom)) + 6;
+  const end = Math.min(stage.height, ...lower.map((r) => r.top)) - 6;
+  for (const r of controls) {
+    if (!overlaps(r, x, y, 10, 10)) continue;
+    // Only move a control if it would hide the actual pin. Leave room for
+    // the label and keep the other toolbar row accessible.
+    const next = upper.includes(r)
+      ? Math.min(bottom + 53, end - r.height)
+      : Math.max(top - 53 - r.height, start);
+    r.el.style.translate = `0 ${next - r.top}px`;
+    r.top = next;
+    r.bottom = next + r.height;
+  }
+  const edges = controls.flatMap((r) => [r.top - 20, r.bottom + 20]);
+  edges.push(minY, maxY);
+  edges.sort((a, b) => Math.abs(a - y) - Math.abs(b - y));
+  const choices = [top - 33, bottom + 33, ...edges].filter(
+    (v) =>
+      v >= minY &&
+      v <= maxY &&
+      Math.abs(v - y) >= 25 &&
+      !controls.some((r) => overlaps(r, lx, v, half + 4, 18)),
+  );
+  return choices.find((v) => v <= top - 18 || v >= bottom + 18) ?? choices[0];
+}
 
 export class BoardMap {
   constructor(canvas, select) {
@@ -11,6 +59,8 @@ export class BoardMap {
     this.scale = 1;
     this.dx = this.dy = 0;
     this.photo = new Image();
+    this.textures = new Map();
+    this.leaders = new ViewLeaders();
     this.photo.onload = () => this.draw();
     new ResizeObserver(() => this.draw()).observe(canvas);
     canvas.onwheel = (e) => {
@@ -48,7 +98,39 @@ export class BoardMap {
       this.dx = this.dy = 0;
     }
     this.model = model;
+    const sources = new Set(model.layers.map((v) => v.src));
+    if (model.patch) sources.add(model.patch.src);
+    for (const [src, texture] of this.textures) {
+      if (!sources.has(src)) {
+        texture.image.onload = null;
+        this.textures.delete(src);
+      }
+    }
+    for (const src of sources) {
+      if (this.textures.has(src)) continue;
+      const image = new Image();
+      this.textures.set(src, { image });
+      image.onload = () => this.draw();
+      image.src = src;
+    }
+    this.leaders.update(this.canvas, []);
     this.draw();
+  }
+  patchImage({ src, region }) {
+    const texture = this.textures.get(src);
+    const { image } = texture;
+    if (!region || !image.complete || !image.naturalWidth) return image;
+    if (texture.region !== region) {
+      const { x, y, width, height } = region;
+      const scale = Math.min(1, 1800 / Math.max(width, height));
+      const part = document.createElement('canvas');
+      part.width = Math.round(width * scale);
+      part.height = Math.round(height * scale);
+      part.getContext('2d').drawImage(image, x, y, width, height, 0, 0, part.width, part.height);
+      texture.region = region;
+      texture.part = part;
+    }
+    return texture.part;
   }
   zoom(level, x, y) {
     const scale = clamp(level, 1, 12);
@@ -78,8 +160,11 @@ export class BoardMap {
     }, 1800);
   }
   draw() {
+    for (const button of this.canvas.parentElement.querySelectorAll('.floating')) {
+      if (button.style.translate) button.style.translate = '';
+    }
     if (!this.model || !this.photo.complete || !this.photo.naturalWidth) return;
-    const { board, grid, showGrid, selection, all, pieces, views } = this.model;
+    const { board, grid, showGrid, selection, all, pieces, views, layers, patch } = this.model;
     const { c, canvas } = this;
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
@@ -112,14 +197,19 @@ export class BoardMap {
       path.closePath();
       return path;
     };
-    const label = (x, y, text, bg, fg = '#14232a') => {
+    const labelWidth = (text) => {
       c.font = 'bold 13px "Segoe UI","Microsoft YaHei",sans-serif';
-      const len = c.measureText(text).width + 22;
-      x = clamp(x, Math.max(0, ox) + len / 2 + 4, Math.min(w, ox + W) - len / 2 - 4);
+      return c.measureText(text).width + 22;
+    };
+    const labelX = (x, half) =>
+      clamp(x, Math.max(0, ox) + half + 4, Math.min(w, ox + W) - half - 4);
+    const label = (x, y, text, bg, fg = '#14232a') => {
+      const len = labelWidth(text);
+      x = labelX(x, len / 2);
       y = clamp(y, Math.max(0, oy) + 18, Math.min(h, oy + H) - 18);
       c.save();
       c.beginPath();
-      c.roundRect(x - len / 2, y - 15, len, 30, 8);
+      c.roundRect(x - len / 2, y - 15, len, 30, 4);
       c.shadowColor = '#0b142960';
       c.shadowBlur = 10;
       c.fillStyle = bg;
@@ -132,7 +222,23 @@ export class BoardMap {
       c.restore();
       return { x, y };
     };
+    // Project the original camera pixels. Clip the footprint only for
+    // annotation, never stretch a photograph to the visible intersection.
+    for (const v of layers) {
+      drawProjection(
+        c,
+        this.textures.get(v.src).image,
+        v.alignment.outline.map(pt),
+        views ? 0.91 : 0.86,
+      );
+    }
     if (selection?.status === 'found' && !views && !all) {
+      if (patch && selection.frame?.length === 4) {
+        c.save();
+        c.clip(shape(selection.outline));
+        drawProjection(c, this.patchImage(patch), selection.frame.map(pt), 0.95);
+        c.restore();
+      }
       const outside = shape(selection.outline);
       outside.rect(ox, oy, W, H);
       c.fillStyle = this.highlight ? 'rgba(3,15,37,.34)' : 'rgba(3,15,37,.20)';
@@ -154,20 +260,35 @@ export class BoardMap {
       c.strokeStyle = 'rgba(255,255,255,.26)';
       c.stroke();
     }
-    if (views) {
-      for (const [i, v] of views.entries()) {
-        if (i === 0 || v.alignment?.status !== 'aligned') continue;
-        const color = colors[(i - 1) % colors.length];
-        const path = shape(v.alignment.outline);
-        c.fillStyle = color + '30';
+    const anchors = [];
+    for (const [i, v] of layers.entries()) {
+      if (v.points.length < 3) continue;
+      const color = colors[(v.index - 1) % colors.length];
+      const path = shape(v.points);
+      c.save();
+      if (views) {
+        c.fillStyle = color + '19';
         c.fill(path);
-        c.strokeStyle = color;
-        c.lineWidth = 3;
-        c.stroke(path);
-        let [x, y] = pt(v.alignment.outline.reduce(([a, b], [u, v]) => [a + u / 4, b + v / 4], [0, 0]));
-        label(x, y, '补拍 ' + i, color);
+      } else {
+        c.setLineDash([6, 5]);
       }
-    } else if (all) {
+      c.strokeStyle = views ? color : color + 'ba';
+      c.lineWidth = views ? 3.6 : 1.6;
+      c.stroke(path);
+      c.restore();
+      if (!views) continue;
+      const { points: pixels, coverage } = footprint(v.points.map(pt), { width: w, height: h });
+      if (!coverage) continue;
+      const x = pixels.reduce((n, p) => n + p[0], 0) / pixels.length;
+      const ys = pixels.map((p) => p[1]);
+      const t = 0.28 + 0.42 * ((i + 1) / (layers.length + 1));
+      const y = (1 - t) * Math.min(...ys) + t * Math.max(...ys);
+      const pos = label(x, y, '补拍 ' + v.index, color);
+      anchors.push({ id: v.id, ...pos, color });
+    }
+    this.leaders.update(canvas, anchors);
+    if (views) return;
+    if (all) {
       for (const [i, p] of pieces.entries()) {
         if (p.result.status !== 'found') continue;
         const [x, y] = pt(p.result.center);
@@ -198,17 +319,24 @@ export class BoardMap {
       c.strokeStyle = 'white';
       c.stroke();
       c.restore();
-      const above = top > Math.max(0, oy) + 54;
-      const anchor = above ? top : bottom;
-      const ly = above ? anchor - 33 : anchor + 33;
-      if (ly > 0 && ly < h) {
+      if (x < 0 || y < 0 || x > w || y > h) return;
+      const text = `${row} 行 · ${col} 列`;
+      const half = labelWidth(text) / 2;
+      const lx = labelX(x, half);
+      const ly = locateLabel(
+        canvas,
+        { x, y, top, bottom },
+        { lx, half, minY: Math.max(0, oy) + 18, maxY: Math.min(h, oy + H) - 18 },
+      );
+      if (ly !== undefined) {
+        const anchor = ly + 15 < top ? top : ly - 15 > bottom ? bottom : y + Math.sign(ly - y) * 8;
         c.strokeStyle = '#ffda55';
         c.lineWidth = 2;
         c.beginPath();
         c.moveTo(x, anchor);
-        c.lineTo(x, ly);
+        c.lineTo(clamp(x, lx - half + 8, lx + half - 8), ly);
         c.stroke();
-        label(x, ly, `${row} 行 · ${col} 列`, '#ffda55');
+        label(lx, ly, text, '#ffda55');
       }
     }
   }

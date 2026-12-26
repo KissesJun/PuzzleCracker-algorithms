@@ -51,7 +51,7 @@ function release() {
   worker = undefined;
 }
 
-async function solve(action, first, second, cellWidth) {
+async function solve(action, first, second, cellWidth, useFrame) {
   clearTimeout(idle);
   if (!worker) notify('loading', '正在启动本地引擎，首次需下载约 30 MB');
   await cache;
@@ -74,18 +74,18 @@ async function solve(action, first, second, cellWidth) {
     };
     const compact = navigator.deviceMemory <= 4 || navigator.maxTouchPoints > 0;
     const limit = compact ? 1000 : action === 'register' ? 1360 : 1600;
-    worker.postMessage({ action, first, second, limit, cellWidth });
+    worker.postMessage({ action, first, second, limit, cellWidth, useFrame });
   });
 }
 
-export async function analyze(action, firstBlob, secondBlob, cellWidth = 0) {
+export async function analyze(action, firstBlob, secondBlob, cellWidth = 0, useFrame = false) {
   if (!['locate', 'register'].includes(action)) throw new Error('未知操作');
   if (!firstBlob?.size || !secondBlob?.size) throw new Error('需要两张图片');
   if (Math.max(firstBlob.size, secondBlob.size) > 20 * 1024 * 1024) {
     throw new Error('单张图片不能超过 20 MB');
   }
   // One worker and one SIFT pyramid at a time, including during batch imports.
-  const result = queue.then(() => solve(action, firstBlob, secondBlob, cellWidth));
+  const result = queue.then(() => solve(action, firstBlob, secondBlob, cellWidth, useFrame));
   queue = result.catch(() => {});
   return result;
 }

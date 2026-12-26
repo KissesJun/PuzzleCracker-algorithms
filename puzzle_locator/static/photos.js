@@ -79,6 +79,42 @@ async function jpeg(source, width, height) {
   }
 }
 
+// Keep the original Blob intact. Only the selected pixels go to the matcher.
+export async function searchImage(src, original, region) {
+  if (!region) return { blob: original, mapOutline: (points) => points };
+  const photo = new Image();
+  photo.src = src;
+  await photo.decode();
+  const { x, y, width, height } = region;
+  if (
+    ![x, y, width, height].every(Number.isInteger) ||
+    Math.min(x, y) < 0 ||
+    Math.min(width, height) < 16 ||
+    x + width > photo.naturalWidth ||
+    y + height > photo.naturalHeight
+  ) {
+    throw new Error('搜索框超出原图或尺寸过小，请重新框选。');
+  }
+  const scale = Math.min(1, 1800 / Math.max(width, height));
+  const w = Math.round(width * scale),
+    h = Math.round(height * scale);
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  try {
+    canvas.getContext('2d').drawImage(photo, x, y, width, height, 0, 0, w, h);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+    if (!blob) throw new Error('无法读取选区，请缩小范围后重试。');
+    return {
+      blob,
+      mapOutline: (points) =>
+        points?.map(([u, v]) => [x + (u * width) / w, y + (v * height) / h]) ?? null,
+    };
+  } finally {
+    canvas.width = canvas.height = 0;
+  }
+}
+
 export async function prepare(blob, name) {
   if (!(blob instanceof Blob) || !blob.size || blob.size > MAX_BYTES) {
     throw new Error('请选择非空且不超过 20 MB 的图片。');
@@ -148,24 +184,10 @@ function nativeCapture() {
 }
 
 const preview = `
-  <style>
-    dialog.photo-preview { box-sizing:border-box; width:min(92vw,780px); max-height:94vh;
-      padding:20px; margin:auto; border:0; border-radius:22px; color:#183a33; background:#fff }
-    dialog.photo-preview::backdrop { background:rgba(8,27,23,.62) }
-    .photo-preview section { display:flex; align-items:center; justify-content:space-between; gap:16px }
-    .photo-preview strong { font-size:18px }
-    .photo-preview video { display:block; background:#10231f; width:100%; height:min(58vh,480px);
-      margin:14px 0 18px; border-radius:14px; object-fit:contain }
-    .photo-preview small { line-height:1.6; font-size:14px; color:#556963 }
-    .photo-preview button { cursor:pointer; padding:0 18px; height:44px; border:0; border-radius:12px;
-      background:#edf5f2; color:#087962; font-size:15px; white-space:nowrap }
-    .photo-preview button.shutter { background:#087962; color:#fff; min-width:100px }
-    .photo-preview button:disabled { cursor:wait; opacity:.55 }
-  </style>
-  <section><strong id="cameraTitle">拍摄照片</strong><button type="button">取消</button></section>
+  <section><strong id="cameraTitle">拍摄照片</strong><button type="button" class="outline">取消</button></section>
   <video muted playsinline aria-label="相机预览"></video>
   <section><small role="status">请允许浏览器使用相机。</small>
-    <button type="button" class="shutter" disabled>拍照</button></section>`;
+    <button type="button" class="shutter primary" disabled>拍照</button></section>`;
 
 function desktopCapture() {
   return new Promise((resolve, reject) => {
@@ -173,6 +195,7 @@ function desktopCapture() {
     dialog.className = 'photo-preview';
     dialog.setAttribute('aria-labelledby', 'cameraTitle');
     dialog.innerHTML = preview;
+    dialog.onclick = (event) => event.stopPropagation();
     const video = dialog.querySelector('video');
     const shutter = dialog.querySelector('.shutter');
     const status = dialog.querySelector('small');

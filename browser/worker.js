@@ -17,7 +17,7 @@ export async function initialize(
 }
 
 let run;
-async function handle({ data: { action, first, second, limit, cellWidth } }) {
+async function handle({ data: { action, first, second, limit, cellWidth, useFrame } }) {
   try {
     if (!run) {
       run = await initialize();
@@ -25,9 +25,11 @@ async function handle({ data: { action, first, second, limit, cellWidth } }) {
     }
     const a = new Uint8Array(await first.arrayBuffer());
     const b = new Uint8Array(await second.arrayBuffer());
-    self.postMessage(JSON.parse(run(action, a, b, limit, cellWidth)));
+    self.postMessage(JSON.parse(run(action, a, b, limit, cellWidth, useFrame)));
   } catch {
-    const error = run ? '浏览器分析失败，请缩小图片后重试。' : '无法加载定位引擎，请检查网络后重试。';
+    const error = run
+      ? '浏览器分析失败，请缩小图片后重试。'
+      : '无法加载定位引擎，请检查网络后重试。';
     self.postMessage({ error, fatal: true });
   }
 }

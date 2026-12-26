@@ -101,7 +101,19 @@ def build():
     (DIST / "solver.json").write_text(json.dumps(sources, ensure_ascii=False), encoding="utf-8")
     samples = DIST / "sample"
     samples.mkdir(exist_ok=True)
-    for name in (*FILES, "tower", "moon", "city", "tower-source", "city-source"):
+    # Only remove the two obsolete generated files if they are unchanged.
+    for name, digest in {
+        "tower-source.jpg": "aaeef30064f76fb5f9005f8d157e72618d96e50a1e6edbf1af3345a1ef5649e5",
+        "city-source.jpg": "f214f97bd55d7b48a2a6b7f4aeea335a48f6108ab1610c1fc237d02f8bb9914b",
+    }.items():
+        path = samples / name
+        if (
+            path.is_file()
+            and not path.is_symlink()
+            and hashlib.sha256(path.read_bytes()).hexdigest() == digest
+        ):
+            path.unlink()
+    for name in (*FILES, "tower", "moon", "city"):
         data, mime = get_sample(name)
         ext = ".png" if mime == "image/png" else ".jpg"
         (samples / (name + ext)).write_bytes(data)

@@ -40,12 +40,271 @@ def assert_mobile_width(page: Page):
         raise AssertionError(f"Unexpected document/viewport widths: {widths}")
 
 
+def check_appearance(page: Page, width: int):
+    """Switch both ways with a non-default selection and its fused position visible."""
+    loc = page.locator
+    toggle = loc("#appearance")
+    selected = loc("#history .chosen").get_attribute("data-key")
+    history = loc("#history [data-key]").all_text_contents()
+    result = loc("#sidebar .where, #sidebar .subline, #sidebar .scores").all_text_contents()
+    assert selected and len(history) == 5 and len(result) == 3
+
+    def verify(theme):
+        expect(loc("html")).to_have_attribute("data-theme", theme)
+        expect(toggle).to_be_visible()
+        expect(toggle).to_be_in_viewport()
+        expect(loc("#history .chosen")).to_have_attribute("data-key", selected)
+        expect(loc("#sidebar .preview img")).to_have_attribute("alt", "蓝色单片")
+        expect(loc("#history .thumb img")).to_have_count(5)
+        expect(loc("#pieceCount")).to_have_text("5")
+        expect(loc("#viewCount")).to_have_text("3")
+        expect(loc("#rates")).to_contain_text("5 / 5")
+        expect(loc("#history [data-key]")).to_have_text(history)
+        expect(loc("#sidebar .where, #sidebar .subline, #sidebar .scores")).to_have_text(result)
+        content, viewport = page.evaluate(
+            "() => [document.documentElement.scrollWidth, innerWidth]"
+        )
+        assert content <= viewport == width, (theme, content, viewport)
+        for selector, limit in ((".card", 12), (".primary", 8)):
+            page.wait_for_function(
+                """([selector, limit]) => {
+                    const items = [...document.querySelectorAll(selector)]
+                        .filter(el => el.getClientRects().length);
+                    return items.length > 0 && items.every(el => {
+                        const css = getComputedStyle(el);
+                        return ['TopLeft', 'TopRight', 'BottomLeft', 'BottomRight'].every(corner =>
+                            css['border' + corner + 'Radius'].split(' ').every(value =>
+                                value.endsWith('px') && parseFloat(value) <= limit));
+                    });
+                }""",
+                arg=[selector, limit],
+                timeout=5000,
+            )
+
+    # Selecting piece 05 scrolls the history into view on short displays.
+    page.mouse.move(0, 0)
+    toggle.scroll_into_view_if_needed()
+    verify("classic")
+    button = loc("#sidebar .primary")
+    colors = "el => [getComputedStyle(el).backgroundColor, getComputedStyle(el).backgroundImage]"
+    enamel = button.evaluate(colors)
+    for theme in ("blue", "classic"):
+        loc('[data-do="focus"]').click()
+        expect(loc("#zoom")).to_have_text("300%")
+        toggle.click()
+        verify(theme)
+        expect(loc("#zoom")).to_have_text("300%")
+        page.reload(wait_until="domcontentloaded")
+        wait_for_results(page, 5)
+        toggle.scroll_into_view_if_needed()
+        verify(theme)
+        # The visible control must change paint as well as the HTML attribute.
+        assert (button.evaluate(colors) == enamel) == (theme == "classic"), theme
+    print(f"Theme, reload, dimensions and matching state passed at {width}px", flush=True)
+
+
+def assert_full_frame(page: Page):
+    preview = page.locator("#sidebar .preview")
+    photo = preview.locator("img")
+    thumb = page.locator("#history .chosen .thumb img")
+    expect(page.locator("#sidebar .pressHint")).to_contain_text("使用整张照片搜索")
+    expect(thumb).to_have_attribute("src", re.compile(r"^blob:"))
+    source = thumb.get_attribute("src")
+
+    def check_display():
+        expect(photo).to_have_attribute("src", source)
+        expect(photo).to_have_css("mask-image", "none")
+        expect(photo).to_have_css("clip-path", "none")
+        expect(photo).to_have_css("object-fit", "contain")
+
+    check_display()
+    # Even without a CSS mask, a source PNG could already be cut into a jigsaw.
+    # Check every pixel in these small fixtures, including the corners.
+    opaque = photo.evaluate(
+        """async img => {
+            await img.decode();
+            const canvas = document.createElement('canvas');
+            canvas.width = img.naturalWidth;
+            canvas.height = img.naturalHeight;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0);
+            const {data} = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            for (let i = 3; i < data.length; i += 4) if (data[i] !== 255) return false;
+            return true;
+        }"""
+    )
+    assert opaque, "The full-frame source contains transparent pixels"
+    preview.hover()
+    before = photo.bounding_box()
+    page.mouse.down()
+    try:
+        # A plain rectangle need not enter a special UI state. Hold beyond
+        # the 300 ms gesture threshold and verify that nothing is masked.
+        page.wait_for_timeout(450)
+        check_display()
+        assert photo.bounding_box() == before
+    finally:
+        page.mouse.up()
+    check_display()
+    expect(page.locator("#dialog")).not_to_be_visible()
+
+
+def check_rectangular_samples(page: Page):
+    items = page.locator("#history [data-key]")
+    for index, name in [(0, "东京铁塔"), (2, "街区灯火")]:
+        items.nth(index).click()
+        expect(page.locator("#sidebar .preview img")).to_have_attribute("alt", name)
+        assert_full_frame(page)
+
+
+def assert_center(page: Page, x: int, y: int, tolerance: int):
+    # Different camera perspectives can move the fused center a pixel or two.
+    location = page.locator("#sidebar .subline")
+    expect(location).to_be_visible()
+    text = location.inner_text()
+    match = re.search(r"X (\d+)\s+Y (\d+)", text)
+    assert match, text
+    px, py = map(int, match.groups())
+    assert abs(px - x) <= tolerance and abs(py - y) <= tolerance, text
+
+
+def check_demo_views(page: Page):
+    loc = page.locator
+    expect(loc("#viewCount")).to_have_text("3")
+    expect(loc("#rates")).to_contain_text("5 / 5")
+    loc("#views").click()
+    views = loc("#sidebar [data-view]")
+    expect(views).to_have_count(3)
+    expect(views.first).to_contain_text("主图")
+    expect(views.filter(has_text="覆盖约")).to_have_count(2)
+    expect(loc("svg.view-leaders")).to_be_visible()
+    leaders = loc("svg.view-leaders g[data-view] > path")
+    expect(leaders.nth(1)).to_be_attached()
+    # Move the left photograph out of the visible area. No marker or leader for it
+    # should linger at the edge of the visible right-hand photo.
+    for _ in range(4):
+        loc("#more").click()
+    rect = loc("#map").bounding_box()
+    y = rect["y"] + rect["height"] * 0.66
+    page.mouse.move(rect["x"] + rect["width"] * 0.9, y)
+    page.mouse.down()
+    page.mouse.move(rect["x"] + rect["width"] * 0.1, y, steps=5)
+    page.mouse.up()
+    expect(leaders).to_have_count(1)
+    expect(loc("svg.view-leaders g[data-view]")).to_have_attribute(
+        "data-view", views.nth(2).get_attribute("data-view")
+    )
+    loc("#fit").click()
+    expect(leaders).to_have_count(2)
+    # Toggle each actual photo, then restore both projected footprints.
+    for index in (1, 2):
+        view_id = views.nth(index).get_attribute("data-view")
+        views.nth(index).locator("img").click()
+        expect(leaders).to_have_count(1)
+        expect(loc("svg.view-leaders g[data-view]")).to_have_attribute("data-view", view_id)
+        expect(loc("#sidebar .viewRow.chosen")).to_have_count(1)
+        views.first.locator("img").click()
+        expect(leaders.nth(1)).to_be_attached()
+    loc("#history [data-key]").nth(4).click()
+    expect(loc("#sidebar .preview img")).to_have_attribute("alt", "蓝色单片")
+    expect(loc("#overlayInfo")).to_be_visible()
+    expect(loc("#overlayInfo")).to_contain_text("右侧实拍")
+    expect(loc("#sidebar .where strong")).to_have_text(["11", "38"])
+    assert_center(page, 939, 286, 2)
+
+
+def check_overlay_pixels(page: Page):
+    """Compare interior pixels away from labels, outlines, controls and grid borders."""
+    canvas = page.locator("#map")
+    toggle = page.locator("#overlayInfo")
+    sample_js = """canvas => {
+        const ctx = canvas.getContext('2d');
+        const {width:w, height:h} = canvas;
+        const k = Math.min(w / 1000, h / 684);
+        return [0.19, 0.81].map(x => {
+            const u = Math.round(w / 2 + (x - 0.5) * k * 1000);
+            const v = Math.round(h / 2 + k * 180);
+            const data = ctx.getImageData(u-14, v-14, 28, 28).data;
+            return Array.from(data).filter((_, i) => i % 4 !== 3);
+        });
+    }"""
+    for index, name, side in ((0, "右侧实拍", 1), (1, "左侧实拍", 0)):
+        page.locator("#history [data-key]").nth(index).click()
+        expect(toggle).to_contain_text(name)
+        toggle.click()
+        expect(toggle).to_have_attribute("aria-pressed", "false")
+        original = canvas.evaluate(sample_js)
+        toggle.click()
+        expect(toggle).to_have_attribute("aria-pressed", "true")
+        # Image.decode and the next canvas draw can finish after render().
+        page.wait_for_function(
+            """([baseline, index]) => {
+                const data = ("""
+            + sample_js
+            + """)(document.querySelector('#map'))[index];
+                return data.reduce((s, x, i) => s + Math.abs(x - baseline[i]), 0) > data.length;
+            }""",
+            arg=[original[side], side],
+        )
+        projected = canvas.evaluate(sample_js)
+        assert projected[1 - side] == original[1 - side], "Unrelated side was altered"
+
+
+def check_cutout_toggle(page: Page):
+    button = page.locator('[data-do="cutout"]')
+    photo = page.locator("#sidebar .preview img")
+    expect(button).to_have_text("取消抠图")
+    button.click()
+    for refresh in (False, True):
+        if refresh:
+            page.reload(wait_until="domcontentloaded")
+        wait_for_results(page, 5)
+        expect(photo).to_have_attribute("alt", "实拍窗格")
+        expect(button).to_have_text("自动抠图")
+        expect(page.locator("#sidebar .pressHint")).to_contain_text("使用整张照片搜索")
+        expect(photo).to_have_css("mask-image", "none")
+        original = page.locator("#history .chosen .thumb img").get_attribute("src")
+        expect(photo).to_have_attribute("src", original)
+    button.click()
+    wait_for_results(page, 5)
+    expect(button).to_have_text("取消抠图")
+    expect(photo).to_have_css("mask-image", re.compile(r"data:image/svg\+xml"))
+
+
+def remove_demo_views(page: Page):
+    loc = page.locator
+    loc("#views").click()
+    for remaining in (2, 1):
+        loc("#sidebar [data-remove]").last.click()
+        loc("#confirm").click()
+        expect(loc("#viewCount")).to_have_text(str(remaining))
+        # Removal can have no analysis jobs. Check the committed state before reload.
+        page.wait_for_function(
+            """count => {
+              const {state} = JSON.parse(localStorage.getItem('puzzle-locator.workspace'));
+              return state.projects.find(p => p.id === state.active).views.length === count;
+            }""",
+            arg=remaining,
+        )
+    page.reload(wait_until="domcontentloaded")
+    wait_for_results(page, 5)
+    expect(loc("#viewCount")).to_have_text("1")
+    loc("#views").click()
+    expect(loc("#sidebar [data-view]")).to_have_count(1)
+    expect(loc('[data-do="supplement"]')).to_be_visible()
+
+
 def exercise(page: Page, url: str):
     page.goto(url, wait_until="domcontentloaded", timeout=ENGINE_TIMEOUT)
     loc = page.locator
+    expect(loc("#viewCount")).to_have_text("3", timeout=ENGINE_TIMEOUT)
     wait_for_results(page, 5)
     expect(loc("#projects")).to_contain_text("东京夜景")
-    expect(loc("#sidebar .subline")).to_contain_text(re.compile(r"X 760\s+Y 280"))
+    assert_center(page, 760, 280, 1)
+    check_demo_views(page)
+    check_appearance(page, 1440)
+    check_overlay_pixels(page)
+    check_rectangular_samples(page)
     print("Initial sample located", flush=True)
 
     # A held photograph must change only its mask, not the size or position.
@@ -67,6 +326,7 @@ def exercise(page: Page, url: str):
     assert photo.bounding_box() == before
     preview.click()
     expect(loc("#dialog")).not_to_be_visible()
+    check_cutout_toggle(page)
     loc('[data-do="detail"]').click()
     loc('[data-review="yes"]').click()
     expect(loc('[data-review="yes"]')).to_have_attribute("aria-pressed", "true")
@@ -74,7 +334,32 @@ def exercise(page: Page, url: str):
     page.reload(wait_until="domcontentloaded")
     wait_for_results(page, 5)
     expect(loc("#sidebar .pill")).to_have_text("已核实")
+    check_rectangular_samples(page)
     print("Cut-out, hold, release, tap and physical review passed", flush=True)
+
+    # The real corner crop has a busy background. The whole rectangle is
+    # searched unless the user deliberately limits the query.
+    loc("#history [data-key]").nth(3).click()
+    expect(loc(".pressHint")).to_contain_text("使用整张照片搜索")
+    loc('[data-do="region"]').click()
+    loc(".region-editor summary").click()
+    fields = loc(".region-numbers input")
+    for i, value in enumerate([10, 12, 60, 64]):
+        fields.nth(i).fill(str(value))
+    expect(loc(".region-controls output")).to_contain_text("60 × 64")
+    loc('[data-region="apply"]').click()
+    wait_for_results(page, 5)
+    expect(loc(".pressHint")).to_contain_text("按整框搜索")
+    assert_center(page, 40, 632, 2)
+    page.reload(wait_until="domcontentloaded")
+    wait_for_results(page, 5)
+    loc('[data-do="region"]').click()
+    expect(loc(".region-controls output")).to_contain_text("60 × 64")
+    loc('[data-region="reset"]').click()
+    loc('[data-region="apply"]').click()
+    wait_for_results(page, 5)
+    expect(loc(".pressHint")).to_contain_text("使用整张照片搜索")
+    print("Manual selection, full-frame fallback, persistence and reset passed", flush=True)
 
     loc("#new").click()
     # A real non-image from the repository with a misleading filename and MIME.
@@ -121,6 +406,7 @@ def exercise(page: Page, url: str):
     wait_for_results(page, 3)
     expect(loc("#rates")).to_contain_text("2 / 3")
     expect(loc("#sidebar .where strong")).to_have_text(["24", "1"])
+    assert_full_frame(page)
     loc('[data-do="focus"]').click()
     expect(loc("#zoom")).to_have_text("300%")
     loc("#fit").click()
@@ -149,7 +435,12 @@ def exercise(page: Page, url: str):
     loc("[data-project]").filter(has_text="东京夜景").click()
     wait_for_results(page, 5)
     expect(loc("#projects")).to_contain_text("东京夜景")
-    loc("#views").click()
+    check_rectangular_samples(page)
+    check_demo_views(page)
+    check_appearance(page, 390)
+    assert_mobile_width(page)
+    print("Full frames and view projections passed on desktop and at 390px", flush=True)
+    remove_demo_views(page)
     loc('[data-do="supplement"]').click()
     expect(loc("#viewCount")).to_have_text("3", timeout=ENGINE_TIMEOUT)
     expect(loc("#sidebar .preview img")).to_have_attribute(
@@ -158,7 +449,8 @@ def exercise(page: Page, url: str):
     wait_for_results(page, 5)
     expect(loc("#sidebar .where strong")).to_have_text(["11", "38"])
     expect(loc("#sidebar .pill")).to_have_text("建议复核")
-    expect(loc("#sidebar .subline")).to_contain_text(re.compile(r"X 93[89]\s+Y 28[56]"))
+    assert_center(page, 939, 286, 2)
+    expect(loc("#overlayInfo")).to_contain_text("右侧实拍")
     assert_mobile_width(page)
     loc("#stats").click()
     expect(loc("#dialog .report")).to_have_count(3)

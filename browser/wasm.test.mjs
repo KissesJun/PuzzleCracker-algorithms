@@ -23,13 +23,28 @@ function solve(action, first, second) {
   return JSON.parse(run(action, bytes(first), bytes(second), 1000));
 }
 
-test('the built solver finds a transparent cutout and a rotated camera photo', () => {
-  const crop = solve('locate', 'board', 'tower');
-  assert.equal(crop.status, 'found');
-  assert.deepEqual(crop.center, [760, 280]);
-  assert.ok(crop.outline.length > 12);
+test('the three rectangular samples retain all RGB pixels and their original centers', () => {
+  for (const [key, x, y] of [
+    ['tower', 760, 280],
+    ['city', 416, 467],
+    ['moon', 164, 89],
+  ]) {
+    const png = read(samplePath(key));
+    assert.equal(png.readUInt32BE(16), 168);
+    assert.equal(png.readUInt32BE(20), 168);
+    assert.equal(png[25], 2, 'PNG truecolor without alpha');
+    const crop = solve('locate', 'board', key);
+    assert.equal(crop.status, 'found');
+    assert.deepEqual(crop.center, [x, y]);
+    assert.equal(crop.segment, null);
+    assert.equal(crop.outline.length, 4);
+  }
+});
+
+test('a rotated camera photo has a genuine background and can be segmented', () => {
   const camera = solve('locate', 'board', 'windows');
   assert.equal(camera.status, 'found');
+  assert.ok(camera.segment.length > 12);
   assert.ok(Math.hypot(camera.center[0] - 221, camera.center[1] - 371) < 4);
   assert.ok(Math.abs(camera.angle - 89) < 3);
 });
@@ -55,11 +70,25 @@ test('unrelated images and invalid bytes do not yield coordinates', () => {
   assert.equal(result.center, undefined);
 });
 
+test('homepage links and sample requests stay under the GitHub Pages project path', () => {
+  const base = 'https://example.github.io/PuzzleCracker-algorithms/';
+  const html = read('index.html').toString();
+  const links = [...html.matchAll(/(?:src|href)="([^"]*)"/g)].map(([, path]) => path);
+  assert.ok(links.includes('./app.js'));
+  for (const path of [...links, samplePath('board'), samplePath('moon')]) {
+    const url = new URL(path, base).href;
+    assert.ok(url.startsWith(base), path);
+    assert.ok(read(url.slice(base.length) || 'index.html').length > 0, path);
+  }
+});
+
 test('offline manifest includes the engine and checks every asset against its build digest', () => {
   const source = read('service-worker.js').toString();
   const manifest = JSON.parse(source.match(/const FILES = (\{[^;]+\});/)[1]);
   for (const key of [
     'index.html',
+    'theme.js',
+    'classic.css',
     'engine.js',
     'worker.js',
     'solver.json',

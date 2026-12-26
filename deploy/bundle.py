@@ -22,9 +22,14 @@ UI_FILES = {
     "photos.js",
     "store.js",
     "style.css",
+    "classic.css",
+    "theme.js",
     "workspace.js",
     "panels.js",
     "preview.js",
+    "region.js",
+    "projection.js",
+    "leaders.js",
 }
 # The public photographs in the original repository. Do not silently publish
 # a personal image dropped into a fixture path.
@@ -84,7 +89,7 @@ def manifest(dist):
     for name, digest in PHOTOS.items():
         if sha(FILES[name].read_bytes()) != digest:
             raise SystemExit("公开样图原件已改变，拒绝上传")
-    for key in (*PHOTOS, "tower", "moon", "city", "tower-source", "city-source"):
+    for key in (*PHOTOS, "tower", "moon", "city"):
         data, mime = get_sample(key)
         suffix = ".jpg" if mime == "image/jpeg" else ".png"
         expected[f"sample/{key}{suffix}"] = sha(data)
@@ -105,7 +110,7 @@ def manifest(dist):
     return expected
 
 
-def stage(dist, site):
+def stage(dist, site, *, pages=False):
     if not dist.is_dir():
         raise SystemExit("未找到静态目录，请先运行 python browser/build.py")
     paths = set()
@@ -139,5 +144,13 @@ def stage(dist, site):
         target.write_bytes(data)
     if SECRET.search(cfg):
         raise SystemExit("Azure 配置中含疑似敏感内容")
-    (site / "staticwebapp.config.json").write_bytes(cfg)
-    print(f"已核对 {len(paths) + 1} 个公开文件，合计 {(total + len(cfg)) / 1_000_000:.2f} MB。")
+    # Skip Jekyll and preserve hashed bytes across Windows checkouts on Pages.
+    metadata = (
+        {".nojekyll": b"", ".gitattributes": b"* -text\n"}
+        if pages
+        else {"staticwebapp.config.json": cfg}
+    )
+    for name, content in metadata.items():
+        (site / name).write_bytes(content)
+        total += len(content)
+    print(f"已核对 {len(paths) + len(metadata)} 个公开文件，合计 {total / 1_000_000:.2f} MB。")

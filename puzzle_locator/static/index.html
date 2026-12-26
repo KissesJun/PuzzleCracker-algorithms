@@ -1,23 +1,36 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="classic">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>拼图定位台 · PuzzleCracker</title>
-    <link rel="stylesheet" href="/style.css" />
-    <link rel="icon" href="/logo.svg" />
+    <meta name="theme-color" content="#215995" />
+    <meta name="description" content="拍一块拼片，在整图上找到行列。支持多张底图、网格和历史回看，照片在设备上处理。" />
+    <script src="./theme.js"></script>
+    <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="./classic.css" />
+    <link rel="icon" href="./logo.svg" />
   </head>
   <body>
     <header>
       <div class="wrap header">
-        <a class="brand" href="/" aria-label="拼图定位台首页"
-          ><img src="/logo.svg" alt="" />拼图定位台</a
+        <a class="brand" href="./" aria-label="拼图定位台首页"
+          ><img src="./logo.svg" alt="" />拼图定位台</a
         >
         <div class="divider"></div>
         <button id="projects" aria-label="切换拼图"></button>
         <span class="spacer"></span>
         <span id="saved" role="status">正在读取本机记录</span>
-        <button id="help" class="icon" title="使用帮助" aria-label="使用帮助" data-icon="help"></button>
+        <button id="appearance" aria-label="换肤" title="切换到清爽蓝">
+          <i data-icon="palette"></i><span>换肤</span>
+        </button>
+        <button
+          id="help"
+          class="icon"
+          title="使用帮助"
+          aria-label="使用帮助"
+          data-icon="help"
+        ></button>
         <button id="new" class="outline"><i data-icon="plus"></i>新建拼图</button>
       </div>
     </header>
@@ -38,6 +51,7 @@
           </div>
           <div id="stage">
             <canvas id="map" aria-label="整图、网格和匹配位置"></canvas>
+            <button id="overlayInfo" class="floating" hidden aria-pressed="true"></button>
             <div id="mapTools" class="floating">
               <button id="less" title="缩小" aria-label="缩小" data-icon="minus"></button>
               <button id="zoom" title="还原比例">100%</button>
@@ -66,6 +80,6 @@
     <dialog id="dialog"></dialog>
     <input id="pieces" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden />
     <input id="extras" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden />
-    <script type="module" src="/app.js"></script>
+    <script type="module" src="./app.js"></script>
   </body>
 </html>

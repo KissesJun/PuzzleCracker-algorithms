@@ -1,6 +1,9 @@
 // VERSION and FILES are injected by build.py. Install the complete bundle
 // atomically so a partially downloaded update never replaces the working app.
-const PREFIX = 'puzzle-locator-static-';
+// Project sites share an origin. Keep their offline bundles independent and
+// retain the existing prefix for root-level deployments on Azure.
+const scope = new URL(self.registration.scope).pathname;
+const PREFIX = scope === '/' ? 'puzzle-locator-static-' : 'puzzle-locator:' + scope + ':';
 const CACHE = PREFIX + VERSION;
 const assets = new Map(
   Object.entries(FILES).map(([path, integrity]) => [

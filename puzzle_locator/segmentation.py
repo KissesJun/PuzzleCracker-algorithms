@@ -6,27 +6,38 @@ import cv2 as cv
 import numpy as np
 from PIL import Image, ImageOps
 
-from .images import MAX_BYTES, MAX_PIXELS
+from .images import MAX_BYTES, MAX_PIXELS, has_clear_background
 
 LIMIT = 700
 
 
-def _foreground(rgb):
+def _from_solid_background(rgb):
     # Estimate luminance and chroma separately. A dark cast shadow normally
     # changes luminance much more than the two chroma channels.
     colors = cv.GaussianBlur(cv.cvtColor(rgb, cv.COLOR_RGB2YCrCb), (5, 5), 0.85)
     short = min(colors.shape[:2])
     width = max(2, round(short * 0.014))
-    rim = np.concatenate(
-        [
-            part.reshape(-1, 3)
-            for part in (colors[:width], colors[-width:], colors[:, :width], colors[:, -width:])
-        ]
-    )
+    edges = (colors[:width], colors[-width:], colors[:, :width], colors[:, -width:])
+    strips = [edge.reshape(-1, 3) for edge in edges]
+    rim = np.concatenate(strips)
     background = np.median(rim, axis=0).astype(np.float32)
-    deviation = np.abs(rim - background)
-    mad = np.median(deviation, axis=0)
-    if np.any(mad > [15, 5, 5]) or np.mean((deviation > [60, 13, 13]).any(axis=1)) > 0.08:
+    mad = np.median(np.abs(rim - background), axis=0)
+    if np.any(mad > [8, 2, 2]):
+        return None
+    # Check each edge independently so one long or high-contrast side cannot
+    # be hidden by pooling all border pixels. Also reject within-edge gradients.
+    for strip in strips:
+        similar = (np.abs(strip - background) <= [24, 7, 7]).all(axis=1)
+        if similar.mean() < 0.94:
+            return None
+    if np.any(np.ptp([np.median(s, axis=0) for s in strips], axis=0) > [19, 4, 4]):
+        return None
+    patches = [
+        np.median(part.reshape(-1, 3), axis=0)
+        for i, edge in enumerate(edges)
+        for part in np.array_split(edge, 6, axis=1 if i < 2 else 0)
+    ]
+    if np.any(np.ptp(patches, axis=0) > [30, 6, 6]):
         return None
     dy, dr, db = np.maximum(5.2 * mad, [24, 4, 4])
     y, cr, cb = cv.split(colors)
@@ -45,7 +56,19 @@ def _foreground(rgb):
         size = 2 * radius + 1
         kernel = cv.getStructuringElement(cv.MORPH_ELLIPSE, (size, size))
         mask = cv.morphologyEx(mask, operation, kernel)
-    return mask
+    contour = _silhouette(mask, False)
+    if contour is None:
+        return None
+    # A clean picture frame alone is not enough. The area between the
+    # frame and the silhouette must also look like the sampled background.
+    outside = np.ones_like(mask)
+    cv.fillPoly(outside, [contour], 0)
+    margin = 2 * max(1, round(short / 90)) + 1
+    outside = cv.erode(outside, np.ones((margin, margin), np.uint8))
+    pixels = colors[outside != 0]
+    if not len(pixels) or (np.abs(pixels - background) <= [27, 7, 7]).all(axis=1).mean() < 0.97:
+        return None
+    return contour
 
 
 def _silhouette(mask, alpha):
@@ -97,13 +120,13 @@ def segment(data: bytes) -> dict:
             if "A" in image.getbands() or "transparency" in image.info:
                 opacity = np.asarray(image.convert("RGBA").getchannel("A"))
                 if opacity.min() < 128:
+                    if not has_clear_background(opacity):
+                        return original
                     mask = np.uint8(opacity >= 128)
-            alpha = mask is not None
-            if not alpha:
-                mask = _foreground(np.asarray(image.convert("RGB")))
-            if mask is None:
-                return original
-            contour = _silhouette(mask, alpha)
+            if mask is not None:
+                contour = _silhouette(mask, True)
+            else:
+                contour = _from_solid_background(np.asarray(image.convert("RGB")))
             if contour is None or len(contour) < 3:
                 return original
             points = (contour.reshape(-1, 2) + 0.5) * [w / image.width, h / image.height]

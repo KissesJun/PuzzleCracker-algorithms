@@ -1,10 +1,9 @@
-import { Workspace, sample } from './workspace.js';
+import { Workspace } from './workspace.js';
 import { BoardMap } from './canvas.js';
 import { bindPreview } from './preview.js';
-import { samplePath } from './engine.js';
 import { prepare, takePhoto } from './photos.js';
 import { icon } from './icons.js';
-import { estimateGrid, reviewKey } from './analysis.mjs';
+import { estimateGrid, reviewKey, footprint } from './analysis.mjs';
 import { esc, piecePanel, viewsPanel, history, stats, detail, percent, camera } from './panels.js';
 
 const $ = (id) => document.getElementById(id);
@@ -17,6 +16,7 @@ let timer,
   busy = false,
   showViews = false,
   all = false,
+  overlay = true,
   activeView = null,
   pieces = [],
   selected;
@@ -76,7 +76,36 @@ function render() {
   pieces = p.pieces.map((piece) => ({ ...piece, result: ws.result(piece) }));
   const index = pieces.findIndex((x) => x.id === p.selected);
   selected = pieces[index];
-  const views = p.views.map((v, i) => (!i || !activeView || v.id === activeView ? v : {}));
+  const found = !showViews && !all && selected?.result.status === 'found';
+  const support = new Map(
+    (found ? selected.result.reports : [])
+      .filter((r) => r.supports)
+      .map((r) => [r.viewId, r.score]),
+  );
+  const layers = p.views
+    .map((v, index) => ({ ...v, index, src: ws.urls.get(v.id) }))
+    .filter((v) => v.index && v.alignment?.status === 'aligned')
+    .filter((v) => (showViews ? !activeView || v.id === activeView : all || support.has(v.id)))
+    .map((v) => ({ ...v, ...footprint(v.alignment.outline, ws.board) }));
+  if (found) layers.sort((a, b) => support.get(a.id) - support.get(b.id));
+  const label = layers.length === 1 ? layers[0].name : layers.length + ' 张补图';
+  const overlayInfo = $('overlayInfo');
+  overlayInfo.hidden = !found && !layers.length;
+  overlayInfo.setAttribute('aria-pressed', String(overlay));
+  const detail = layers.length ? label : '主图';
+  const title = overlay
+    ? found
+      ? detail + ' · 拼片 ' + String(index + 1).padStart(2, '0')
+      : '已叠加 ' + label
+    : '仅主图';
+  overlayInfo.innerHTML =
+    icon('layers') +
+    '<span>' +
+    esc(title) +
+    '</span><b>' +
+    (overlay ? '仅看主图' : '恢复叠加') +
+    '</b>';
+  overlayInfo.title = title;
   map.update({
     board: ws.board,
     grid: p.grid,
@@ -84,21 +113,17 @@ function render() {
     selection: selected?.result,
     all,
     pieces,
-    views: showViews ? views : null,
+    views: showViews,
+    layers: overlay ? layers : [],
+    patch: found && overlay ? { src: ws.urls.get(selected.id), region: selected.region } : null,
     src: ws.urls.get(ws.board.id),
   });
   $('sidebar').innerHTML = showViews ? viewsPanel(ws, activeView) : piecePanel(ws, selected, index);
   if (selected && !showViews) {
-    const key = selected.sampleKey;
-    const src =
-      selected.segment && ['tower', 'city'].includes(key)
-        ? samplePath(key + '-source')
-        : ws.urls.get(selected.id);
     bindPreview($('sidebar').querySelector('.preview'), {
       ...selected,
-      src,
       outline: selected.segment,
-      onOriginal: () => picture(selected, src),
+      onOriginal: () => picture(selected),
       onTap: () => {
         if (selected.result.status !== 'found') return notify('尚无可靠位置，请补拍或重新匹配。');
         if (all) {
@@ -106,7 +131,8 @@ function render() {
           render();
         }
         map.mark();
-        if (matchMedia('(max-width:900px)').matches) $('stage').scrollIntoView({ block: 'nearest' });
+        if (matchMedia('(max-width:900px)').matches)
+          $('stage').scrollIntoView({ block: 'nearest' });
       },
     });
   }
@@ -119,14 +145,17 @@ function render() {
 
 function select(key) {
   ws.current.selected = key;
+  overlay = true;
   showViews = all = false;
   map.zoom(1);
   render();
   ws.persist();
   $('history').querySelector('.chosen')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (matchMedia('(max-width:900px)').matches) $('stage').scrollIntoView({ block: 'nearest' });
 }
 function mode(views) {
   showViews = views;
+  overlay = true;
   activeView = null;
   all = false;
   map.zoom(1);
@@ -136,10 +165,10 @@ function modal(title, body) {
   dialog.innerHTML = `<div class="modalHead"><h2>${esc(title)}</h2><button data-do="close" aria-label="关闭" class="icon">${icon('close')}</button></div>${body}`;
   if (!dialog.open) dialog.showModal();
 }
-function picture(item, source = ws.urls.get(item.id)) {
+function picture(item) {
   modal(
     item.name,
-    `<img class="full" src="${source}" alt="${esc(item.name)}"><p>${item.width} × ${item.height} px</p>`,
+    `<img class="full" src="${ws.urls.get(item.id)}" alt="${esc(item.name)}"><p>${item.width} × ${item.height} px</p>`,
   );
 }
 function confirmAction(title, text, fn) {
@@ -175,7 +204,8 @@ function createModal() {
     const total = Number($('total').value);
     if (!image || !$('total').checkValidity()) return;
     const { rows, cols } = estimateGrid(total, image.width, image.height);
-    $('estimate').textContent = `估算为 ${cols} 列 × ${rows} 行，共 ${cols * rows} 格。可手动调整。`;
+    $('estimate').textContent =
+      `估算为 ${cols} 列 × ${rows} 行，共 ${cols * rows} 格。可手动调整。`;
   };
   async function choose(get) {
     try {
@@ -212,6 +242,7 @@ function createModal() {
     dialog.close();
     work(async () => {
       showViews = all = false;
+      overlay = true;
       await ws.create(image, name, total);
     });
   };
@@ -302,15 +333,35 @@ function options() {
     </div>`,
   );
 }
+function changeSearch(item, changes) {
+  Object.assign(item, changes, { matches: {}, segment: null, review: null });
+  all = false;
+  map.zoom(1);
+  ws.persist();
+  render();
+}
 const actions = {
   close: () => dialog.close(),
   new: createModal,
   projects,
   gridConfig: gridModal,
   options,
+  region: () =>
+    work(async () => {
+      const { chooseRegion } = await import('./region.js');
+      const item = ws.selected;
+      const region = await chooseRegion({ ...item, src: ws.urls.get(item.id) });
+      if (region === undefined) return;
+      changeSearch(item, { region });
+    }),
+  cutout: () => work(() => changeSearch(ws.selected, { useFrame: !ws.selected.useFrame })),
   views: () => mode(true),
   goViews: () => mode(true),
   locate: () => mode(false),
+  overlayInfo: () => {
+    overlay = !overlay;
+    render();
+  },
   grid: () => {
     ws.current.showGrid = !ws.current.showGrid;
     ws.persist();
@@ -354,12 +405,7 @@ const actions = {
     }),
   supplement: () =>
     work(async () => {
-      for (const key of ['left', 'right']) {
-        const photo = await sample(key);
-        if (ws.current.views.some((v) => v.name === photo.name)) continue;
-        progress('正在对齐左右实拍图…');
-        await ws.addView(photo);
-      }
+      await ws.addExampleViews(progress);
       mode(false);
       const blue = pieces.find((p) => p.name === '蓝色单片');
       if (blue) select(blue.id);
@@ -368,6 +414,7 @@ const actions = {
     dialog.close();
     work(async () => {
       showViews = all = false;
+      overlay = true;
       await ws.demo();
     });
   },
@@ -375,12 +422,13 @@ const actions = {
     modal(
       '使用帮助',
       `<h3>1. 选择整图</h3><p>点“新建拼图”，尽量只保留完整画面，裁去包装、桌面和白边。输入片数，点击片数可校正行列。</p>
-    <h3>2. 上传或拍摄拼片</h3><p>用纯色背景，留一圈空隙并避开反光。支持一次选多张，每张一块。长按预览对比原图，轻点标记位置，圆点是中心。无法可靠抠图时保留原图。</p>
-    <h3>3. 尝试补拍</h3><p>在“底图”添加同一幅画的其他照片。保持足够的重叠区域，系统会对齐并重新检查历史。示例中的蓝色单片可用右侧补图找回。</p>
+    <h3>2. 上传或拍摄拼片</h3><p>用纯色背景，留一圈空隙并避开反光。支持一次选多张，每张一块。长按对比原图，轻点标记位置。背景不明确时使用整张照片。识别的边界有误时点“取消抠图”，可按原图或整个选框重新搜索。点“框选范围”可限制取图区域，框外内容不参与搜索。</p>
+    <h3>3. 查看底图</h3><p>示例包含一张主图和左右两张补图。彩色边框和连线标明每张补图的覆盖范围。选择历史拼片会叠加支持本次定位的补图及拼片原像素。点“仅看主图”可对照。自己补拍时请保持足够的重叠区域，系统会自动对齐并重新检查历史。</p>
     <h3>本机保存</h3><p>历史与图片仅保存在当前浏览器的站点数据中。清除数据、更换浏览器、设备或网址后不会自动同步。</p>`,
     ),
 };
 const unlocked = [
+  'appearance',
   'close',
   'focus',
   'more',
@@ -394,6 +442,7 @@ const unlocked = [
   'views',
   'locate',
   'all',
+  'overlayInfo',
   'grid',
   'goViews',
 ];
@@ -421,6 +470,7 @@ document.addEventListener('click', (e) => {
     dialog.close();
     work(async () => {
       showViews = all = false;
+      overlay = true;
       await ws.activate(d.project);
       ws.persist();
     });
@@ -435,9 +485,11 @@ document.addEventListener('click', (e) => {
     });
   } else if (d.inspect) picture(ws.current.views.find((v) => v.id === d.inspect));
   else if (d.view) {
+    overlay = true;
     activeView = d.view === ws.board.id ? null : d.view;
     map.zoom(1);
     render();
+    if (matchMedia('(max-width:900px)').matches) $('stage').scrollIntoView({ block: 'nearest' });
   } else if (d.remove)
     confirmAction('移除补拍图', '将使用其余底图重新计算推荐位置。', () => {
       activeView = null;

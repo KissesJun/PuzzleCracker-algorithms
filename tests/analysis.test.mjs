@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { stats } from '../puzzle_locator/static/panels.js';
+import { Workspace } from '../puzzle_locator/static/workspace.js';
 import {
   estimateGrid,
+  footprint,
   cellAt,
   combine,
   reviewKey,
@@ -10,6 +13,43 @@ import {
 
 const board = { width: 1600, height: 1000 };
 const grid = { cols: 40, rows: 25 };
+test('supplement coverage excludes borders beyond the main board', () => {
+  const left = footprint(
+    [
+      [-40, -25],
+      [800, -25],
+      [800, 1020],
+      [-40, 1020],
+    ],
+    board,
+  );
+  assert.equal(left.coverage, 0.5);
+  assert.ok(left.points.every(([x, y]) => x >= 0 && x <= 800 && y >= 0 && y <= 1000));
+  assert.equal(
+    footprint(
+      [
+        [0, 0],
+        [1600, 0],
+        [1600, 1000],
+        [0, 1000],
+      ],
+      board,
+    ).coverage,
+    1,
+  );
+  assert.equal(
+    footprint(
+      [
+        [-80, 0],
+        [-50, 0],
+        [-50, 50],
+        [-80, 50],
+      ],
+      board,
+    ).coverage,
+    0,
+  );
+});
 const merge = (...results) => combine(results, board, grid);
 const aligned = (matrix, quality = 1) => ({ status: 'aligned', matrix, quality });
 const hit = (viewId, x, y, alignment = null, correlation = 0.9, inliers = 20) => ({
@@ -107,6 +147,91 @@ test('perspective division and off-board / invalid projections', () => {
     'unmatched',
   );
   assert.equal(merge(hit('unaligned', 200, 100, { status: 'unmatched' })).status, 'unmatched');
+});
+
+test('the image corners stay independent of the clipped piece silhouette', () => {
+  const sample = hit(
+    'local',
+    100,
+    200,
+    aligned([
+      [2, 0, 50],
+      [0, 2, 30],
+      [0, 0, 1],
+    ]),
+  );
+  sample.match.frame = [
+    [60, 100],
+    [140, 100],
+    [140, 300],
+    [60, 300],
+  ];
+  const r = merge(sample);
+  assert.deepEqual(r.frame, [
+    [170, 230],
+    [330, 230],
+    [330, 630],
+    [170, 630],
+  ]);
+  assert.deepEqual(r.outline[0], [230, 410]);
+});
+
+test('restoring cutouts retries only hits that lack the original image corners', async () => {
+  const noop = () => {};
+  const ws = new Workspace(noop, noop, noop);
+  const views = [
+    { id: 'main', ...board },
+    {
+      id: 'extra',
+      alignment: aligned([
+        [1, 0, 0],
+        [0, 1, 0],
+        [0, 0, 1],
+      ]),
+    },
+  ];
+  const old = hit('main', 100, 100).match;
+  old.outline.push([90, 100]);
+  const current = hit('extra', 100, 100).match;
+  current.frame = current.outline;
+  const cutout = {
+    id: 'cut',
+    segment: old.outline,
+    checkedBackground: true,
+    matches: { main: old, extra: current },
+  };
+  const photo = {
+    id: 'photo',
+    segment: null,
+    matches: { main: hit('main', 100, 100).match, extra: { status: 'unmatched' } },
+  };
+  ws.data.projects.push({ id: 'p', grid, views, pieces: [cutout, photo] });
+  for (const item of [...views, cutout, photo]) ws.blobs.set(item.id, new Blob());
+  await ws.activate('p');
+  assert.equal(cutout.matches.main, undefined);
+  assert.equal(cutout.matches.extra, current);
+  assert.equal(ws.result(cutout).status, 'pending');
+  assert.equal(ws.result(photo).status, 'found');
+});
+
+test('off-board projections count as misses in both view detail and statistics', () => {
+  const main = hit('main', 100, 100);
+  const crop = hit(
+    'crop',
+    40,
+    40,
+    aligned([
+      [1, 0, -100],
+      [0, 1, 0],
+      [0, 0, 1],
+    ]),
+  );
+  const piece = { matches: { main: main.match, crop: crop.match }, result: merge(main, crop) };
+  const views = [{ id: 'main' }, { id: 'crop', alignment: crop.alignment }];
+  const html = stats({ board, current: { views, grid }, urls: new Map() }, [piece]);
+  assert.equal(piece.result.reports[1].status, 'unmatched');
+  assert.ok(html.includes('主图</span><small>1 / 1 张</small><b>100%</b>'));
+  assert.ok(html.includes('补拍 1</span><small>0 / 1 张</small><b>0%</b>'));
 });
 
 test('aligned views agree despite lighting and noise, weak outlier cannot move center', () => {

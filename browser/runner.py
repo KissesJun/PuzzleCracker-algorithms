@@ -9,7 +9,7 @@ from .pipeline import match_photo
 from .registration import register
 
 
-def analyze(action, first, second, limit, cell_width=0):
+def analyze(action, first, second, limit, cell_width=0, use_frame=False):
     try:
         align = action == "register"
         board = decode(first.to_py(), limit)
@@ -17,7 +17,7 @@ def analyze(action, first, second, limit, cell_width=0):
         result = (
             register(board, decode(other, limit))
             if align
-            else match_photo(board, other, cell_width)
+            else match_photo(board, other, cell_width, use_frame=use_frame)
         )
         return json.dumps(result, allow_nan=False)
     except ValueError as exc:

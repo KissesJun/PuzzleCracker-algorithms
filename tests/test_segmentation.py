@@ -73,6 +73,47 @@ class SegmentationTests(unittest.TestCase):
         self.assertEqual(segment(crop.read_bytes()), {"status": "original"})
         self.assertEqual(segment(b"bad"), {"status": "original"})
 
+    def test_transparency_must_reach_the_exterior(self):
+        for style in ("isolated", "hole", "thin-frame", "semi-transparent"):
+            with self.subTest(style=style):
+                image = Image.new("RGBA", (330, 250), "blue")
+                draw = ImageDraw.Draw(image)
+                if style == "isolated":
+                    draw.point([(0, 0), (20, 30), (12, 0)], fill=0)
+                elif style == "semi-transparent":
+                    draw.rectangle((0, 0, 329, 249), outline=(0, 0, 0, 100), width=40)
+                else:
+                    draw.ellipse((85, 30, 260, 200), fill=0)
+                    if style == "thin-frame":
+                        draw.rectangle((0, 0, 329, 249), outline=0, width=1)
+                self.assertEqual(segment(encode(image)), {"status": "original"})
+
+    def test_solid_sides_and_exterior_required(self):
+        # Keep the same strong puzzle silhouette in each image. Only its
+        # surroundings change, so a detector relying on shape alone fails.
+        for style in ("plain", "gradient", "different-edge", "pattern", "frame"):
+            with self.subTest(style=style):
+                pixels = np.full((240, 420, 3), 204, np.uint8)
+                if style == "gradient":
+                    pixels[:] = np.linspace(184, 224, 420, dtype=np.uint8)[None, :, None]
+                elif style == "different-edge":
+                    pixels[-18:] = 174
+                elif style == "pattern":
+                    pixels[::8] = 140
+                elif style == "frame":
+                    pixels[12:-12, 12:-12] = 152
+                image = Image.fromarray(pixels)
+                draw = ImageDraw.Draw(image)
+                draw.rectangle((100, 66, 310, 186), fill="blue")
+                draw.ellipse((165, 22, 235, 98), fill="blue")
+                draw.ellipse((275, 94, 345, 156), fill=(204, 204, 204))
+                expected = "segmented" if style == "plain" else "original"
+                self.assertEqual(segment(encode(image))["status"], expected)
+
+    def test_full_photo_is_not_a_piece(self):
+        photo = ROOT / "puzzleCases/fully/full_puzzle3.jpg"
+        self.assertEqual(segment(photo.read_bytes()), {"status": "original"})
+
     def test_large_jpeg_in_original_pixels(self):
         img = Image.new("RGB", (2200, 1600), "white")
         draw = ImageDraw.Draw(img)

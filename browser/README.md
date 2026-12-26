@@ -13,7 +13,11 @@ node --test tests/analysis.test.mjs browser/wasm.test.mjs
 python -m http.server 8866 --bind 127.0.0.1 --directory dist
 ```
 
-打开 [本机静态预览](http://127.0.0.1:8866/)。若要发布，请将构建结果部署在 HTTPS 站点的根路径，并确保服务器以 JavaScript 类型返回 `.mjs`，以 `application/wasm` 返回 `.wasm`。请勿将源代码目录、个人照片或密钥放入 `dist`。
+打开 [本机静态预览](http://127.0.0.1:8866/)。可将构建结果部署在 HTTPS 域名根目录或项目子目录。保留网址末尾的 `/`，确保服务器以 JavaScript 类型返回 `.mjs`，以 `application/wasm` 返回 `.wasm`。请勿将源代码目录、个人照片或密钥放入 `dist`。
+
+## 更新 GitHub Pages
+
+在仓库根目录执行 `python tests/check.py --static`。构建和公开文件检查通过后，用 `python deploy/pages.py <新目录>` 生成独立快照，包含 `.nojekyll` 和完整的离线运行库。脚本只生成本机文件。发布分支是 `gh-pages`，Pages 来源为该分支的根目录。用普通提交将快照同步到该分支，保证换行与原始字节一致，否则浏览器的完整性检查会失败。不要推送本地相册、凭据或源码目录。Azure 使用相同构建，按 [发布说明](../deploy/README.md) 单独更新。
 
 ## 离线检查
 

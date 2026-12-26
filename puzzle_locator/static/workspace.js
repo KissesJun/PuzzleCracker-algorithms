@@ -1,9 +1,17 @@
 import { loadState, saveState, putPhoto, getPhotos, removePhotos } from './store.js';
 import { estimateGrid, combine } from './analysis.mjs';
 import { analyze, samplePath } from './engine.js';
-import { prepare } from './photos.js';
+import { prepare, searchImage } from './photos.js';
 
 const id = () => crypto.randomUUID();
+// Two early demo builds shipped these specific PNGs with a drawn alpha mask.
+// Match by content so a user's upload with the same name is never replaced.
+const oldSamples = new Map([
+  ['abeee2a5af6fd8172f8772577149d2c2aa0b70d7278ea3b86c7d3dde32555c7d', 'tower'],
+  ['b5a300a95c8ab021c1e404419f40b1778f8bdd55e92ad7acfbf68320042ce5f0', 'tower'],
+  ['f796ec5eed1080de320f3c5a309d491e34cdfeac2241e0f3e1c4a4a598ed3c7b', 'city'],
+  ['b56c1434de59532e1b14ab61b9768cfa09e6ca598ce9568915551ba108235004', 'city'],
+]);
 const demoNames = {
   board: '东京夜景',
   tower: '东京铁塔',
@@ -49,7 +57,6 @@ export class Workspace {
       if (Array.isArray(state?.projects) && state.projects.some((p) => p.id === state.active)) {
         this.data = state;
         await this.activate(state.active);
-        this.saved(true);
         return;
       }
     } catch (e) {
@@ -64,6 +71,17 @@ export class Workspace {
       this.addPiece(await sample(key), key === 'tower', key);
     }
     this.update();
+  }
+  async addExampleViews(progress) {
+    const project = this.current;
+    if (!project.demo) return;
+    for (const key of ['left', 'right']) {
+      if (project.views.some((v) => v.name === demoNames[key])) continue;
+      progress('正在对齐' + demoNames[key] + '底图…');
+      await this.addView(await sample(key));
+    }
+    project.loadedViews = true;
+    this.persist();
   }
   async create(image, name, total, demo = false) {
     const board = this.record(image);
@@ -93,7 +111,46 @@ export class Workspace {
     if (photos.some((blob) => !blob)) throw new Error('缺少本机照片，请检查浏览器站点数据。');
     photos.forEach((blob, i) => this.retain(ids[i], blob));
     this.data.active = target.id;
+    this.saved(true);
+    if (target.demo) await this.refreshSamples(target);
+    // Outlines computed before the conservative background checks must be
+    // rechecked against the original pixels. Keep the photo and manual bounds.
+    for (const piece of target.pieces) {
+      if (!('segment' in piece) || (piece.segment && !piece.checkedBackground)) {
+        piece.segment = null;
+        piece.matches = {};
+      } else if (piece.segment) {
+        // Old cutouts stored only the silhouette, not the four image corners.
+        for (const [view, match] of Object.entries(piece.matches)) {
+          if (match.status === 'found' && match.frame?.length !== 4) delete piece.matches[view];
+        }
+      }
+    }
     this.update();
+  }
+  async refreshSamples(project) {
+    const removed = [];
+    for (const piece of project.pieces) {
+      if (piece.sampleKey === null || piece.width !== 168 || piece.height !== 168) continue;
+      const blob = this.blobs.get(piece.id);
+      if (blob.type !== 'image/png') continue;
+      try {
+        const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+        const hash = Array.from(new Uint8Array(digest), (x) =>
+          x.toString(16).padStart(2, '0'),
+        ).join('');
+        const key = oldSamples.get(hash);
+        if (!key || (piece.sampleKey !== key && piece.name !== demoNames[key])) continue;
+        const next = this.record(await sample(key));
+        removed.push(piece.id);
+        if (project.selected === piece.id) project.selected = next.id;
+        Object.assign(piece, next, { sampleKey: key, matches: {}, segment: null });
+        this.cache.delete(piece);
+      } catch {
+        this.notify('旧示例照片更新失败，请刷新后重试。已保留原记录。');
+      }
+    }
+    if (removed.length) await this.persist(removed);
   }
   retain(key, blob) {
     this.blobs.set(key, blob);
@@ -188,7 +245,8 @@ export class Workspace {
       if (original.size !== image.blob.size) continue;
       const a = new Uint8Array(await original.arrayBuffer());
       const b = new Uint8Array(await image.blob.arrayBuffer());
-      if (a.every((byte, i) => byte === b[i])) throw new Error('已添加过这张底图，请换一张不同的照片。');
+      if (a.every((byte, i) => byte === b[i]))
+        throw new Error('已添加过这张底图，请换一张不同的照片。');
     }
     const alignment = await analyze('register', this.blobs.get(this.board.id), image.blob);
     const view = { ...this.record(image), alignment };
@@ -199,6 +257,7 @@ export class Workspace {
   }
   removeView(key) {
     const p = this.current;
+    if (p.demo) p.loadedViews = true;
     p.views = p.views.filter((v) => v.id !== key);
     for (const piece of p.pieces) delete piece.matches[key];
     this.persist([key]);
@@ -206,14 +265,14 @@ export class Workspace {
   }
   async run(progress) {
     const p = this.current;
-    // Refresh records created before cut-outs were stored, keeping original photos.
-    for (const [index, piece] of p.pieces.entries()) {
-      if (p.demo && piece.sampleKey === undefined && (index === 0 || index === 2)) {
-        const key = index === 0 ? 'tower' : 'city';
-        if (piece.name === demoNames[key]) piece.sampleKey = key;
+    if (p.demo && !p.loadedViews) {
+      try {
+        await this.addExampleViews(progress);
+      } catch (error) {
+        this.notify('示例补图未能载入。' + error.message);
       }
-      if (!('segment' in piece)) piece.matches = {};
     }
+    const queries = new Map();
     // Keep consecutive jobs on one reference so its SIFT index is reused.
     const jobs = p.views
       .filter((v, i) => !i || v.alignment?.status === 'aligned')
@@ -226,13 +285,24 @@ export class Workspace {
           const [[a, b], [c, d]] = v.alignment.matrix;
           width /= Math.sqrt(Math.abs(a * d - b * c)) || 1;
         }
+        if (!queries.has(piece.id)) {
+          const input = await searchImage(
+            this.urls.get(piece.id),
+            this.blobs.get(piece.id),
+            piece.region,
+          );
+          queries.set(piece.id, input);
+        }
+        const query = queries.get(piece.id);
         const { segment, ...match } = await analyze(
           'locate',
           this.blobs.get(v.id),
-          this.blobs.get(piece.id),
+          query.blob,
           Math.min(width, 16000),
+          piece.useFrame,
         );
-        piece.segment = segment ?? null;
+        piece.checkedBackground = true;
+        piece.segment = query.mapOutline(segment) ?? null;
         piece.matches[v.id] = match;
       } catch (e) {
         piece.matches[v.id] = { status: 'error' };

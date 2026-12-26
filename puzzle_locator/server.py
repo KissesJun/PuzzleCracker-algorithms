@@ -131,7 +131,8 @@ class Handler(BaseHTTPRequestHandler):
                     width = float(self.headers.get("X-Cell-Width", "0"))
                     if not 0 <= width <= 16000:
                         raise ValueError("网格宽度无效")
-                    result = match_photo(board, other, width)
+                    use_frame = self.headers.get("X-Use-Frame") == "1"
+                    result = match_photo(board, other, width, use_frame=use_frame)
             self._json(200, result)
         except ValueError as exc:
             self._error(400, str(exc))

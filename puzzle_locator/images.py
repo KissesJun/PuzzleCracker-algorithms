@@ -12,6 +12,20 @@ MAX_BYTES = 20 * 1024 * 1024
 MAX_PIXELS = 32_000_000
 
 
+def has_clear_background(opacity):
+    """Only trust substantial transparency connected to the outside of the photo."""
+    clear = np.uint8(opacity <= 32)
+    sides = (clear[0], clear[-1], clear[:, 0], clear[:, -1])
+    if sum(side.mean() >= 0.30 for side in sides) < 2:
+        return False
+    # Connect the transparent regions at the boundary via a one-pixel frame.
+    # Internal transparent holes and isolated dots must not contribute.
+    framed = cv.copyMakeBorder(clear, 1, 1, 1, 1, cv.BORDER_CONSTANT, value=1)
+    count = cv.floodFill(framed, None, (0, 0), 2, flags=4)[0]
+    outside = count - (framed.size - clear.size)
+    return outside >= 0.03 * clear.size
+
+
 def decode(data: bytes, limit: int) -> Frame:
     if not 0 < len(data) <= MAX_BYTES:
         raise ValueError("请选择一张不超过 20 MB 的图片")
@@ -42,6 +56,8 @@ def decode(data: bytes, limit: int) -> Frame:
                     mask = np.uint8(alpha >= 128) * 255
                     if cv.countNonZero(mask) < 100:
                         raise ValueError("图片没有足够的可见区域")
+                    if not has_clear_background(alpha):
+                        mask = None
             return Frame(np.asarray(photo.convert("L")), mask, scale)
     except (OSError, SyntaxError, Image.DecompressionBombError) as error:
         raise ValueError("无法读取图片，请使用完好的 JPG、PNG 或 WebP 图片") from error

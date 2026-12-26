@@ -11,7 +11,8 @@ export function estimateGrid(total, width, height) {
       const long = Math.max(short, Math.round(total / short));
       const diff = Math.abs(long * short - total);
       // Prefer exact factors unless they produce very elongated cells.
-      const cost = Math.abs(Math.log(long / short / aspect)) + (diff ? 0.45 + (8 * diff) / total : 0);
+      const cost =
+        Math.abs(Math.log(long / short / aspect)) + (diff ? 0.45 + (8 * diff) / total : 0);
       if (cost < best) {
         best = cost;
         pair = [long, short];
@@ -23,7 +24,8 @@ export function estimateGrid(total, width, height) {
 }
 
 export function cellAt([x, y], board, grid) {
-  const index = (p, size, count) => Math.max(1, Math.min(count, 1 + Math.floor((p * count) / size)));
+  const index = (p, size, count) =>
+    Math.max(1, Math.min(count, 1 + Math.floor((p * count) / size)));
   return { row: index(y, board.height, grid.rows), col: index(x, board.width, grid.cols) };
 }
 
@@ -51,6 +53,36 @@ function project([x, y], matrix) {
   return [u / depth, v / depth];
 }
 
+// Clip the photographed footprint to the real board. A camera will often
+// capture a little table beyond one or more of the board's edges.
+export function footprint(outline, board) {
+  let points = outline;
+  for (const [axis, limit, direction] of [
+    [0, 0, 1],
+    [1, 0, 1],
+    [0, board.width, -1],
+    [1, board.height, -1],
+  ]) {
+    const next = [];
+    let a = points.at(-1);
+    for (const b of points) {
+      const inside = (p) => (p[axis] - limit) * direction >= 0;
+      if (inside(a) !== inside(b)) {
+        const t = (limit - a[axis]) / (b[axis] - a[axis]);
+        next.push(a.map((n, j) => n + t * (b[j] - n)));
+      }
+      if (inside(b)) next.push(b);
+      a = b;
+    }
+    points = next;
+  }
+  const twiceArea = points.reduce((sum, [x, y], i) => {
+    const [u, v] = points.at(i - 1);
+    return sum + u * y - v * x;
+  }, 0);
+  return { points, coverage: Math.min(1, Math.abs(twiceArea) / (2 * board.width * board.height)) };
+}
+
 function report({ viewId, match, alignment }, board) {
   const base = { viewId, score: 0, inliers: 0, correlation: 0, supports: false };
   if (!match || match.status !== 'found') return { ...base, status: match?.status || 'error' };
@@ -71,15 +103,20 @@ function report({ viewId, match, alignment }, board) {
 
   // Transform the local x-axis too. Positive angles rotate counterclockwise in a y-down image.
   const theta = ((match.angle ?? 0) * Math.PI) / 180;
-  const [u, v] = project([match.center[0] + Math.cos(theta), match.center[1] - Math.sin(theta)], matrix);
+  const [u, v] = project(
+    [match.center[0] + Math.cos(theta), match.center[1] - Math.sin(theta)],
+    matrix,
+  );
   const angle = Math.round((Math.atan2(y - v, u - x) * 1800) / Math.PI) / 10;
   const { inliers = 0, correlation = 0 } = match;
   const quality = alignment?.quality ?? 1;
   const score = Math.round(
     (75 * correlation + 25 * Math.min(1, inliers / 20)) * (0.65 + 0.35 * quality),
   );
-  if (!(score > 0 && score <= 100 && Number.isFinite(angle))) return { ...base, status: 'unmatched' };
-  return { ...base, status: 'found', center, outline, angle, score, inliers, correlation };
+  if (!(score > 0 && score <= 100 && Number.isFinite(angle)))
+    return { ...base, status: 'unmatched' };
+  const frame = (match.frame ?? match.outline).map((point) => project(point, matrix));
+  return { ...base, status: 'found', center, outline, frame, angle, score, inliers, correlation };
 }
 
 // Recommendation points measure evidence, not a calibrated probability of success.
@@ -89,7 +126,9 @@ export function combine(results, board, grid) {
   const hits = reports.filter((r) => r.status === 'found').sort((a, b) => b.score - a.score);
   if (!hits.length) {
     if (reports.some((r) => r.status === 'ambiguous')) return failed('ambiguous');
-    return failed(reports.length && reports.every((r) => r.status === 'error') ? 'error' : 'unmatched');
+    return failed(
+      reports.length && reports.every((r) => r.status === 'error') ? 'error' : 'unmatched',
+    );
   }
 
   // Complete-link grouping prevents chained near-neighbours from joining distinct cells.
@@ -115,12 +154,13 @@ export function combine(results, board, grid) {
   const weight = winner.reduce((s, r) => s + r.score, 0);
   const center = [0, 1].map((i) => winner.reduce((s, r) => s + r.center[i] * r.score, 0) / weight);
   const best = winner[0];
-  const outline = best.outline.map((p) => p.map((v, i) => v + center[i] - best.center[i]));
+  const reposition = (p) => p.map((v, i) => v + center[i] - best.center[i]);
   return {
     status: 'found',
     score: Math.min(100, rank(winner)),
     center,
-    outline,
+    outline: best.outline.map(reposition),
+    frame: best.frame.map(reposition),
     angle: best.angle,
     support: winner.length,
     reports,

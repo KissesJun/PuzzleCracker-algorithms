@@ -1,4 +1,4 @@
-import { cellAt, reviewKey, reviewStats } from './analysis.mjs';
+import { cellAt, reviewKey, reviewStats, footprint } from './analysis.mjs';
 import { icon } from './icons.js';
 
 export const esc = (text) =>
@@ -33,15 +33,24 @@ export function piecePanel(ws, piece, index) {
   if (!piece)
     return `<h2>${icon('puzzle')}当前拼片</h2><div class="empty"><div class="big">${icon('puzzle')}</div><h3>上传第一块拼片</h3><p>正对拼片拍照，尽量填满画面。<br>也可以一次选择多张图片。</p></div>${uploads(false)}`;
   const r = piece.result;
-  const review = piece.review?.key === reviewKey(r, ws.board, ws.current.grid) ? piece.review : null;
+  const review =
+    piece.review?.key === reviewKey(r, ws.board, ws.current.grid) ? piece.review : null;
   const caution = r.status === 'found' && (review ? !review.ok : r.score < 65);
-  const label = review ? (review.ok ? '已核实' : '已标为有误') : caution ? '建议复核' : status[r.status];
+  const label = review
+    ? review.ok
+      ? '已核实'
+      : '已标为有误'
+    : caution
+      ? '建议复核'
+      : status[r.status];
   let info;
   if (r.status === 'found') {
     const { row, col } = cellAt(r.center, ws.board, ws.current.grid);
     const [x, y] = r.center.map(Math.round);
     const angle = Math.round(r.angle);
-    const rotation = !angle ? '无需旋转' : (angle > 0 ? '逆时针' : '顺时针') + Math.abs(angle) + '°';
+    const rotation = !angle
+      ? '无需旋转'
+      : (angle > 0 ? '逆时针' : '顺时针') + Math.abs(angle) + '°';
     info = `<div class="location">
         <div class="row"><span>中心位置</span><button data-do="focus" class="link">${icon('target')}放大查看</button></div>
         <div class="where">第 <strong>${row}</strong> 行 <b></b> 第 <strong>${col}</strong> 列</div>
@@ -60,29 +69,37 @@ export function piecePanel(ws, piece, index) {
     <span class="pill ${caution ? 'caution' : r.status}">${r.status === 'found' && !caution ? icon('check') : ''}${label}</span>
     <button data-do="options" aria-label="拼片选项" title="拼片选项" class="icon">${icon('dots')}</button></div>
     <button class="preview"><img src="${ws.urls.get(piece.id)}" alt="${esc(piece.name)}"><span>${icon('expand')}</span></button>
-    <div class="pressHint">${piece.segment ? '轻点标记位置 · 长按对比原图' : '原图预览 · 轻点标记位置'}</div>
+    <div class="pressHint"><span>${piece.segment ? '轻点标记 · 长按看原图' : piece.region ? '按整框搜索 · 长按看原图' : '使用整张照片搜索'}</span>
+      ${piece.segment || piece.useFrame ? `<button class="link" data-do="cutout">${piece.useFrame ? '自动抠图' : '取消抠图'}</button>` : ''}
+      <button class="link" data-do="region">${icon('focus')}${piece.region ? '调整搜索框' : '框选范围'}</button></div>
     ${info}${uploads(false)}`;
 }
 
 export function viewsPanel(ws, activeView) {
   const p = ws.current;
-  return `<h2>底图管理 <span>${p.views.length}</span></h2><p>以主图为坐标，添加同一图案的参考图、整图或局部照片。对齐后共同参与定位，也会重试历史拼片。</p>
+  const alignedCount = p.views.filter((v) => v.alignment?.status === 'aligned').length;
+  return `<h2>底图覆盖范围 <span>${p.views.length}</span></h2><p>1 张主图 · ${alignedCount} 张补图已对齐</p>
     <div class="viewList">${p.views
       .map((v, i) => {
         const aligned = v.alignment?.status === 'aligned';
         const status = !i
-          ? '完整画面'
+          ? '完整画面 · ' + v.width + ' × ' + v.height
           : aligned
-            ? '已对齐 · ' + Math.round(v.alignment.quality * 100) + ' 分'
+            ? '覆盖约 ' +
+              Math.round(100 * footprint(v.alignment.outline, ws.board).coverage) +
+              '% · ' +
+              Math.round(v.alignment.quality * 100) +
+              ' 分'
             : '未对齐 · 不参与匹配';
+        const title = (i ? '补拍 ' + i : '主图') + ' · ' + v.name;
         return `<div class="viewRow ${activeView === v.id ? 'chosen' : ''}">
-        <button class="view" data-view="${v.id}"><img src="${ws.urls.get(v.id)}" alt=""><span>${i ? '补拍 ' + i : '主图'}<small class="${i && !aligned ? 'warning' : ''}">${status}</small></span></button>
+        <button class="view" data-view="${v.id}" title="${esc(title)}"><img src="${ws.urls.get(v.id)}" alt=""><span><b>${esc(title)}</b><small class="${i && !aligned ? 'warning' : ''}">${status}</small></span></button>
         <button aria-label="查看底图" data-inspect="${v.id}" class="icon">${icon('expand')}</button>
         ${i ? `<button class="icon" data-remove="${v.id}" aria-label="移除补拍图">${icon('trash')}</button>` : ''}</div>`;
       })
       .join('')}</div>
-    <p>点击照片可单独查看覆盖范围，点击主图显示全部。</p>
-    ${p.demo && !p.views.some((v) => v.name === '右侧实拍') ? '<button data-do="supplement" class="outline trial">试用左右两张实拍补图</button>' : ''}
+    <p>点击补图单独查看，点主图恢复全部。彩色框对应各张补图。补拍局部时请保留足够的重叠图案。</p>
+    ${p.demo && !['左侧实拍', '右侧实拍'].every((name) => p.views.some((v) => v.name === name)) ? '<button data-do="supplement" class="outline trial">试用左右两张实拍补图</button>' : ''}
     ${uploads(true)}`;
 }
 
@@ -115,7 +132,9 @@ export function stats(ws, pieces) {
     <h3>各张底图的命中率</h3>
     ${ws.current.views
       .map((v, i) => {
-        const results = done.map((p) => p.matches[v.id]).filter((m) => m && m.status !== 'error');
+        const results = done
+          .map((p) => p.result.reports.find((report) => report.viewId === v.id))
+          .filter((m) => m && m.status !== 'error');
         const n = results.filter((r) => r.status === 'found').length;
         return `<div class="report"><img src="${ws.urls.get(v.id)}" alt=""><span>${i ? '补拍 ' + i : '主图'}</span><small>${i && v.alignment.status !== 'aligned' ? '未对齐' : n + ' / ' + results.length + ' 张'}</small><b>${percent(n, results.length)}</b></div>`;
       })
@@ -125,7 +144,8 @@ export function stats(ws, pieces) {
 export function detail(ws, piece, pieces) {
   const r = piece.result;
   const checked = reviewStats(pieces, ws.board, ws.current.grid, piece);
-  const review = piece.review?.key === reviewKey(r, ws.board, ws.current.grid) ? piece.review : null;
+  const review =
+    piece.review?.key === reviewKey(r, ws.board, ws.current.grid) ? piece.review : null;
   const band = r.score < 65 ? '0–64' : r.score < 85 ? '65–84' : '85–100';
   return `<div class="summary"><div>综合推荐度<b>${r.score} / 100</b></div><div>一致底图<b>${r.support} / ${r.reports.length}</b></div></div>
     ${

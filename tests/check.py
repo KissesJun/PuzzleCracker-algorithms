@@ -21,7 +21,7 @@ def main():
     for folder in ("tests", "deploy"):
         run(python, "-m", "unittest", "discover", "-s", folder, "-v")
     run(python, "tests/benchmark.py")
-    suites = ["tests/analysis.test.mjs", "tests/store.test.mjs"]
+    suites = ["tests/analysis.test.mjs", "tests/store.test.mjs", "tests/projection.test.mjs"]
     if args.static:
         run(python, "browser/build.py")
         run(python, "deploy/publish.py")

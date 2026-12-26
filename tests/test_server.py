@@ -1,8 +1,11 @@
 import json
 import unittest
 from http.client import HTTPConnection
+from io import BytesIO
 from threading import Thread
 from unittest.mock import patch
+
+from PIL import Image
 
 from puzzle_locator.__main__ import main
 from puzzle_locator.images import MAX_BYTES
@@ -61,18 +64,46 @@ class ServerTests(unittest.TestCase):
             main()
             launch.assert_called_once_with(f"http://{HOST}:{self.port}/")
 
+    def test_rgb_samples_are_exact_rectangles(self):
+        board, _ = self.request("/sample/board")
+        with Image.open(BytesIO(board)) as source:
+            for name, x, y in (("tower", 760, 280), ("city", 416, 467), ("moon", 164, 89)):
+                with self.subTest(sample=name):
+                    piece, mime = self.request(f"/sample/{name}")
+                    self.assertEqual(mime, "image/png")
+                    with Image.open(BytesIO(piece)) as crop:
+                        self.assertEqual(crop.mode, "RGB")
+                        self.assertEqual(crop.size, (168, 168))
+                        expected = source.crop((x - 84, y - 84, x + 84, y + 84))
+                        self.assertEqual(crop.tobytes(), expected.tobytes())
+                    location = self.post("/api/locate", board, piece)
+                    self.assertEqual(location["status"], "found")
+                    self.assertEqual(location["center"], [x, y])
+                    self.assertIsNone(location["segment"])
+                    self.assertEqual(len(location["outline"]), 4)
+                    self.request(f"/sample/{name}-source", expected=404)
+
     def test_real_matches(self):
         board, _ = self.request("/sample/board")
-        piece, mime = self.request("/sample/tower")
-        self.assertEqual(mime, "image/png")
+        piece, _ = self.request("/sample/windows")
         location = self.post("/api/locate", board, piece)
         self.assertEqual(location["status"], "found")
-        self.assertAlmostEqual(location["center"][0], 760, delta=1)
-        self.assertAlmostEqual(location["center"][1], 280, delta=1)
+        self.assertGreater(len(location["segment"]), 12)
+        self.assertEqual(len(location["frame"]), 4)
+        self.assertAlmostEqual(location["center"][0], 221, delta=4)
+        self.assertAlmostEqual(location["center"][1], 371, delta=4)
         left, _ = self.request("/sample/left")
         view = self.post("/api/register", board, left)
         self.assertEqual(view["status"], "aligned")
         self.assertTrue(450 < view["outline"][1][0] < 560)
+
+    def test_explicit_whole_photo_search_ignores_real_foreground(self):
+        board, _ = self.request("/sample/board")
+        photo, _ = self.request("/sample/windows")
+        result = self.post("/api/locate", board, photo, **{"X-Use-Frame": "1"})
+        self.assertIsNone(result["segment"])
+        self.assertEqual(result["status"], "found")
+        self.assertEqual(len(result["outline"]), 4)
 
     def test_bad_uploads(self):
         path = "/api/locate"

@@ -1,5 +1,5 @@
 // Local server transport. The static build replaces this module with a Web Worker.
-export async function analyze(action, first, second, cellWidth = 0) {
+export async function analyze(action, first, second, cellWidth = 0, useFrame = false) {
   let response;
   try {
     response = await fetch('/api/' + action, {
@@ -9,6 +9,7 @@ export async function analyze(action, first, second, cellWidth = 0) {
         'Content-Type': 'application/octet-stream',
         'X-Board-Bytes': first.size,
         'X-Cell-Width': cellWidth,
+        'X-Use-Frame': useFrame ? '1' : '0',
       },
     });
   } catch {
