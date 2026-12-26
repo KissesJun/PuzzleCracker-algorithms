@@ -1,0 +1,7 @@
+/puzzle_locator/** text eol=lf
+/browser/** text eol=lf
+/deploy/** text eol=lf
+/tests/** text eol=lf
+/start.bat text eol=crlf
+
+/.github/workflows/*.yml text eol=lf

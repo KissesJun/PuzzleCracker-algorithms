@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+.venv/
+.puzzle-venv/
+.pytest_cache/
+/dist/
+/legacy-results/
+.ruff_cache/

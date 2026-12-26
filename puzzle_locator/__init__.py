@@ -1,0 +1,1 @@
+"""Local puzzle-piece search."""

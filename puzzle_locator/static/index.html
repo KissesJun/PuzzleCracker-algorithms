@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>拼图定位台 · PuzzleCracker</title>
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="icon" href="/logo.svg" />
+  </head>
+  <body>
+    <header>
+      <div class="wrap header">
+        <a class="brand" href="/" aria-label="拼图定位台首页"
+          ><img src="/logo.svg" alt="" />拼图定位台</a
+        >
+        <div class="divider"></div>
+        <button id="projects" aria-label="切换拼图"></button>
+        <span class="spacer"></span>
+        <span id="saved" role="status">正在读取本机记录</span>
+        <button id="help" class="icon" title="使用帮助" aria-label="使用帮助" data-icon="help"></button>
+        <button id="new" class="outline"><i data-icon="plus"></i>新建拼图</button>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="layout">
+        <section class="card overview" aria-label="拼图全景">
+          <div class="toolbar">
+            <div class="tabs">
+              <button id="locate"><i data-icon="focus"></i>定位</button>
+              <button id="views"><i data-icon="layers"></i>底图<span id="viewCount"></span></button>
+            </div>
+            <div class="spacer"></div>
+            <button id="gridConfig" title="调整片数与网格"></button>
+            <div class="divider"></div>
+            <button id="grid" aria-label="显示网格" aria-pressed="true">
+              <i data-icon="grid"></i>网格<span class="switch"></span>
+            </button>
+          </div>
+          <div id="stage">
+            <canvas id="map" aria-label="整图、网格和匹配位置"></canvas>
+            <div id="mapTools" class="floating">
+              <button id="less" title="缩小" aria-label="缩小" data-icon="minus"></button>
+              <button id="zoom" title="还原比例">100%</button>
+              <button id="more" title="放大" aria-label="放大" data-icon="plus"></button>
+              <span class="divider"></span>
+              <button id="fit" title="适应画布" aria-label="适应画布" data-icon="fit"></button>
+            </div>
+            <button id="all" class="floating" aria-pressed="false"></button>
+            <div id="dragHint">松开以上传拼片</div>
+          </div>
+        </section>
+        <aside class="card" id="sidebar" aria-label="本次定位"></aside>
+      </div>
+      <section class="card history" aria-label="拼片历史">
+        <div class="historyTop">
+          <h2><i data-icon="history"></i>拼片历史<span id="pieceCount"></span></h2>
+          <span id="rates"></span>
+          <div class="spacer"></div>
+          <button id="stats"><i data-icon="chart"></i>匹配统计</button>
+        </div>
+        <div id="history"></div>
+      </section>
+      <div id="progress" hidden role="status"></div>
+      <div id="toast" hidden role="alert"></div>
+    </main>
+    <dialog id="dialog"></dialog>
+    <input id="pieces" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden />
+    <input id="extras" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden />
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
