@@ -63,12 +63,6 @@
     0 3px 6px #223d613b;
   color: #fff;
 }
-[data-theme='classic'] .brand img {
-  box-shadow:
-    0 0 0 1px #213f698f,
-    0 1px 1px #dceaffba,
-    0 3px 4px #0923464d;
-}
 [data-theme='classic'] .header :is(a, button, #saved, #projects .ico, #saved svg) {
   color: #fff;
   text-shadow: var(--raised-text);
@@ -91,7 +85,7 @@
 [data-theme='classic'] #projects:hover {
   background: #173c6524;
 }
-[data-theme='classic'] :is(#appearance, #help, #new) {
+[data-theme='classic'] :is(#appearance, .language-tool, #help, #new) {
   border: 1px solid #2f4c72;
   box-shadow: var(--nav-shadow);
   background: var(--nav-face);
@@ -104,7 +98,8 @@
   border-color: #183e75;
 }
 [data-theme='classic'] #appearance {
-  padding-inline: 10px;
+  padding: 4px;
+  width: 36px;
 }
 [data-theme='classic'] #help {
   width: 36px;
@@ -112,7 +107,7 @@
 [data-theme='classic'] #saved {
   margin-inline-end: 6px;
 }
-[data-theme='classic'] :is(#appearance, #help, #new, .historyItem, .outline):hover {
+[data-theme='classic'] :is(#appearance, .language-tool, #help, #new, .historyItem, .outline):hover {
   filter: brightness(1.05);
 }
 [data-theme='classic'] :is(.outline, .primary, .tabs button, .historyItem, .viewRow, .moreItem) {
@@ -273,7 +268,7 @@
   top: 0;
   bottom: 0;
   width: var(--thumb);
-  content: '关';
+  content: attr(data-off);
   display: grid;
   place-items: center;
   font-size: 11px;
@@ -303,7 +298,7 @@
 }
 [data-theme='classic'] [aria-pressed='true'] .switch:before {
   left: 0;
-  content: '开';
+  content: attr(data-on);
   color: white;
   text-shadow: 0 -1px #003776;
 }
@@ -505,7 +500,7 @@
     );
   border-color: var(--dark);
 }
-:root[data-color]:not([data-color='#215995']) :is(#new, #appearance, #help) {
+:root[data-color]:not([data-color='#215995']) :is(#new, #appearance, .language-tool, #help) {
   border-color: var(--dark);
 }
 :root[data-color]:not([data-color='#215995'])
@@ -741,12 +736,13 @@
     gap: 6px;
   }
   [data-theme='classic'] #appearance {
+    width: 32px;
     padding: 4px;
   }
   [data-theme='classic'] #help {
     width: 32px;
   }
-  [data-theme='classic'] :is(#appearance, #help, #new) {
+  [data-theme='classic'] :is(#appearance, .language-tool, #help, #new) {
     height: 33px;
   }
   [data-theme='classic'] .switch {

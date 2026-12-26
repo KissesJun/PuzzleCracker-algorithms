@@ -230,8 +230,8 @@ test('off-board projections count as misses in both view detail and statistics',
   const views = [{ id: 'main' }, { id: 'crop', alignment: crop.alignment }];
   const html = stats({ board, current: { views, grid }, urls: new Map() }, [piece]);
   assert.equal(piece.result.reports[1].status, 'unmatched');
-  assert.ok(html.includes('主图</span><small>1 / 1 张</small><b>100%</b>'));
-  assert.ok(html.includes('补拍 1</span><small>0 / 1 张</small><b>0%</b>'));
+  assert.ok(html.includes('Main</span><small>1 / 1</small><b>100%</b>'));
+  assert.ok(html.includes('Photo 1</span><small>0 / 1</small><b>0%</b>'));
 });
 
 test('aligned views agree despite lighting and noise, weak outlier cannot move center', () => {

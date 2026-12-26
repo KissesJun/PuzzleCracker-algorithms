@@ -9,7 +9,7 @@
 ```powershell
 python -m pip install -r requirements.txt
 python browser/build.py
-node --test tests/analysis.test.mjs browser/wasm.test.mjs
+node --test tests/analysis.test.mjs tests/i18n.test.mjs browser/wasm.test.mjs
 python -m http.server 8866 --bind 127.0.0.1 --directory dist
 ```
 

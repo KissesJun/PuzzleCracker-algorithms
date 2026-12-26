@@ -1,15 +1,15 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="classic">
+<html lang="en" data-theme="classic">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>拼图定位台 · PuzzleCracker</title>
+    <title>Puzzle Cracker</title>
     <meta name="theme-color" content="#215995" />
     <meta
       name="description"
-      content="拍一块拼片，在整图上找到行列。支持多张底图、网格和历史回看，照片在设备上处理。"
+      content="Find the row and column of a puzzle piece using reference photos. Images stay on this device."
     />
-    <script src="./theme.js"></script>
+    <script type="module" src="./theme.js"></script>
     <link rel="stylesheet" href="./style.css" />
     <link rel="stylesheet" href="./classic.css" />
     <link rel="icon" href="./logo.svg" />
@@ -17,95 +17,108 @@
   <body>
     <header>
       <div class="wrap header">
-        <a class="brand" href="./" aria-label="拼图定位台首页"
-          ><img src="./logo.svg" alt="" />拼图定位台</a
-        >
+        <a class="brand" href="./" data-label="拼图破解器首页">
+          <img src="./logo.svg" alt="" /><span data-text="拼图破解器">Puzzle Cracker</span>
+        </a>
         <div class="divider"></div>
-        <button id="projects" aria-label="切换拼图"></button>
+        <button id="projects" data-label="切换拼图"></button>
         <span class="spacer"></span>
-        <span id="saved" role="status">正在读取本机记录</span>
+        <span id="saved" role="status">Opening history…</span>
         <div class="color-anchor">
           <button
             id="appearance"
-            aria-label="修改颜色"
-            title="修改颜色"
+            data-label="修改颜色"
+            data-icon="palette"
             aria-expanded="false"
             aria-controls="colorPicker"
             aria-haspopup="dialog"
-          >
-            <i data-icon="palette"></i><span>修改颜色</span>
-          </button>
+          ></button>
           <section id="colorPicker" role="dialog" aria-labelledby="colorTitle" hidden>
             <div class="color-head">
-              <h2 id="colorTitle">修改颜色</h2>
+              <h2 id="colorTitle" data-text="修改颜色">Change color</h2>
               <span id="colorName" aria-live="polite"></span>
-              <button id="doneColor" class="primary">完成</button>
+              <button id="doneColor" class="primary" data-text="完成">Done</button>
             </div>
-            <div id="swatches" role="group" aria-label="预设颜色"></div>
+            <div id="swatches" role="group" data-label="预设颜色"></div>
             <div class="color-tools">
               <label class="color-native">
-                <input type="color" id="customColor" aria-label="自定义颜色" value="#215995" />
-                自定义
+                <input type="color" id="customColor" data-label="自定义颜色" value="#215995" />
+                <span data-text="自定义">Custom</span>
               </label>
               <input
                 id="hexColor"
-                aria-label="十六进制颜色值"
+                data-label="十六进制颜色值"
                 spellcheck="false"
                 autocomplete="off"
                 maxlength="7"
                 value="#215995"
               />
-              <button id="resetColor" class="outline">恢复默认</button>
+              <button id="resetColor" class="outline" data-text="恢复默认">Reset</button>
             </div>
           </section>
         </div>
-        <button
-          id="help"
-          class="icon"
-          title="使用帮助"
-          aria-label="使用帮助"
-          data-icon="help"
-        ></button>
-        <button id="new" class="outline"><i data-icon="plus"></i>新建拼图</button>
+        <div class="language-tool">
+          <i data-icon="globe"></i><b id="langBadge" aria-hidden="true">EN</b>
+          <select id="language" data-label="语言">
+            <option value="en" lang="en">English</option>
+            <option value="ja" lang="ja">日本語</option>
+            <option value="zh-CN" lang="zh-CN">中文</option>
+          </select>
+        </div>
+        <button id="help" class="icon" data-label="使用帮助" data-icon="help"></button>
+        <button id="new" class="outline">
+          <i data-icon="plus"></i><span data-text="新建拼图">New puzzle</span>
+        </button>
       </div>
     </header>
     <main class="wrap">
       <div class="layout">
-        <section class="card overview" aria-label="拼图全景">
+        <section class="card overview" data-label="拼图全景">
           <div class="toolbar">
             <div class="tabs">
-              <button id="locate"><i data-icon="focus"></i>定位</button>
-              <button id="views"><i data-icon="layers"></i>底图<span id="viewCount"></span></button>
+              <button id="locate">
+                <i data-icon="focus"></i><span data-text="定位">Locate</span>
+              </button>
+              <button id="views">
+                <i data-icon="layers"></i><span data-text="底图">Photos</span
+                ><span id="viewCount"></span>
+              </button>
             </div>
             <div class="spacer"></div>
-            <button id="gridConfig" title="调整片数与网格"></button>
+            <button id="gridConfig" data-label="调整片数与网格"></button>
             <div class="divider"></div>
-            <button id="grid" aria-label="显示网格" aria-pressed="true">
-              <i data-icon="grid"></i>网格<span class="switch"></span>
+            <button id="grid" data-label="显示网格" aria-pressed="true">
+              <i data-icon="grid"></i><span data-text="网格">Grid</span
+              ><span class="switch" aria-hidden="true"></span>
             </button>
           </div>
           <div id="stage">
-            <canvas id="map" aria-label="整图、网格和匹配位置"></canvas>
+            <canvas id="map" data-label="整图、网格和匹配位置"></canvas>
             <button id="overlayInfo" class="floating" hidden aria-pressed="true"></button>
             <div id="mapTools" class="floating">
-              <button id="less" title="缩小" aria-label="缩小" data-icon="minus"></button>
-              <button id="zoom" title="还原比例">100%</button>
-              <button id="more" title="放大" aria-label="放大" data-icon="plus"></button>
+              <button id="less" data-label="缩小" data-icon="minus"></button>
+              <button id="zoom" data-label="还原比例">100%</button>
+              <button id="more" data-label="放大" data-icon="plus"></button>
               <span class="divider"></span>
-              <button id="fit" title="适应画布" aria-label="适应画布" data-icon="fit"></button>
+              <button id="fit" data-label="适应画布" data-icon="fit"></button>
             </div>
-            <button id="all" class="floating" aria-pressed="false"></button>
-            <div id="dragHint">松开以上传拼片</div>
+            <button id="all" class="floating" hidden aria-pressed="false"></button>
+            <div id="dragHint" data-text="松开以上传拼片">Drop pieces here</div>
           </div>
         </section>
-        <aside class="card" id="sidebar" aria-label="本次定位"></aside>
+        <aside class="card" id="sidebar" data-label="本次定位"></aside>
       </div>
-      <section class="card history" aria-label="拼片历史">
+      <section class="card history" data-label="拼片历史">
         <div class="historyTop">
-          <h2><i data-icon="history"></i>拼片历史<span id="pieceCount"></span></h2>
+          <h2>
+            <i data-icon="history"></i><b data-text="拼片历史">History</b
+            ><span id="pieceCount"></span>
+          </h2>
           <span id="rates"></span>
           <div class="spacer"></div>
-          <button id="stats"><i data-icon="chart"></i>匹配统计</button>
+          <button id="stats">
+            <i data-icon="chart"></i><span data-text="匹配统计">Stats</span>
+          </button>
         </div>
         <div id="history"></div>
       </section>

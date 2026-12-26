@@ -27,10 +27,11 @@ def upload(page: Page, selector: str, files):
 def wait_for_results(page: Page, count: int):
     items = page.locator("#history [data-key]")
     expect(items).to_have_count(count, timeout=ENGINE_TIMEOUT)
-    expect(items.filter(has_text="定位中")).to_have_count(0, timeout=ENGINE_TIMEOUT)
+    expect(page.locator("#sidebar")).to_have_attribute("aria-busy", "false", timeout=ENGINE_TIMEOUT)
+    expect(items.filter(has_text=re.compile("定位中|Matching…|照合中…"))).to_have_count(0)
     expect(page.locator("#progress")).to_be_hidden(timeout=ENGINE_TIMEOUT)
-    expect(items.filter(has_text="处理失败")).to_have_count(0)
-    expect(page.locator("#saved")).to_contain_text("已保存在本机")
+    expect(items.filter(has_text=re.compile("处理失败|Failed|処理失敗"))).to_have_count(0)
+    expect(page.locator("#saved")).to_have_text(re.compile("^(Saved locally|本地保存完成|端末に保存済み)$"))
 
 
 def assert_mobile_width(page: Page):
@@ -181,7 +182,7 @@ def assert_full_frame(page: Page):
     preview = page.locator("#sidebar .preview")
     photo = preview.locator("img")
     thumb = page.locator("#history .chosen .thumb img")
-    expect(page.locator("#sidebar .pressHint")).to_contain_text("使用整张照片搜索")
+    expect(page.locator("#sidebar .preview")).to_have_attribute("data-source", "full")
     expect(thumb).to_have_attribute("src", re.compile(r"^blob:"))
     source = thumb.get_attribute("src")
 
@@ -213,8 +214,8 @@ def assert_full_frame(page: Page):
     page.mouse.down()
     try:
         # A plain rectangle need not enter a special UI state. Hold beyond
-        # the 300 ms gesture threshold and verify that nothing is masked.
-        page.wait_for_timeout(450)
+        # the 200 ms gesture threshold and verify that nothing is masked.
+        page.wait_for_timeout(320)
         check_display()
         assert photo.bounding_box() == before
     finally:
@@ -233,9 +234,12 @@ def check_rectangular_samples(page: Page):
 
 def assert_center(page: Page, x: int, y: int, tolerance: int):
     # Different camera perspectives can move the fused center a pixel or two.
-    location = page.locator("#sidebar .subline")
+    expect(page.locator("#sidebar")).not_to_contain_text(" px")
+    page.locator('[data-do="detail"]').click()
+    location = page.locator("#dialog .coordinates")
     expect(location).to_be_visible()
     text = location.inner_text()
+    page.locator('#dialog [data-do="close"]').click()
     match = re.search(r"X (\d+)\s+Y (\d+)", text)
     assert match, text
     px, py = map(int, match.groups())
@@ -335,7 +339,7 @@ def check_cutout_toggle(page: Page):
         wait_for_results(page, 5)
         expect(photo).to_have_attribute("alt", "实拍窗格")
         expect(button).to_have_text("自动抠图")
-        expect(page.locator("#sidebar .pressHint")).to_contain_text("使用整张照片搜索")
+        expect(page.locator("#sidebar .preview")).to_have_attribute("data-source", "full")
         expect(photo).to_have_css("mask-image", "none")
         original = page.locator("#history .chosen .thumb img").get_attribute("src")
         expect(photo).to_have_attribute("src", original)
@@ -350,8 +354,11 @@ def remove_demo_views(page: Page):
     loc("#views").click()
     for remaining in (2, 1):
         loc("#sidebar [data-remove]").last.click()
+        expect(loc("#dialog")).to_be_visible()
         loc("#confirm").click()
         expect(loc("#viewCount")).to_have_text(str(remaining))
+        expect(loc("#sidebar")).to_have_attribute("aria-busy", "false")
+        expect(loc("#toast")).not_to_have_text("正在处理图片，请稍后再试。")
         # Removal can have no analysis jobs. Check the committed state before reload.
         page.wait_for_function(
             """count => {
@@ -368,11 +375,87 @@ def remove_demo_views(page: Page):
     expect(loc('[data-do="supplement"]')).to_be_visible()
 
 
+def check_languages(page: Page):
+    """Change language while zoomed in. No reload, rematching or data migration."""
+    loc = page.locator
+    expect(loc("html")).to_have_attribute("lang", "en")
+    expect(loc("#projects .sample")).to_have_text("demo")
+    expect(loc("#language")).to_have_value("en")
+    expect(loc("#appearance")).to_have_text("")
+    expect(loc("#appearance")).to_have_attribute("aria-label", "Change color")
+    expect(loc("#appearance svg")).to_be_visible()
+    expect(loc("#saved")).to_have_text("Saved locally")
+    expect(loc(".brand")).to_have_text("Puzzle Cracker")
+    expect(loc("#sidebar .where strong")).to_have_text(["11", "31"])
+    assert loc(".brand img").evaluate("""async img => {
+        await img.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 40;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, 40, 40);
+        const alpha = (x,y) => ctx.getImageData(x,y,1,1).data[3];
+        return [alpha(1,1), alpha(38,1), alpha(1,38), alpha(38,38)].every(a => !a)
+            && alpha(11,14) > 160 && getComputedStyle(img).boxShadow === "none";
+    }""")
+    loc('[data-do="focus"]').click()
+    expect(loc("#zoom")).to_have_text("300%")
+    selected = loc(".historyItem.chosen").get_attribute("data-key")
+    link = loc(".preview img").get_attribute("src")
+    loc("#appearance").click()
+    loc('#swatches button[data-color="#15766f"]').click()
+    loc("#doneColor").click()
+    # Language preferences are independent of the saved project and photos.
+    snapshot = page.evaluate("localStorage.getItem('puzzle-locator.workspace')")
+    posts = []
+
+    def record(request):
+        if request.method == "POST":
+            posts.append(request.method)
+
+    page.on("request", record)
+    for lang, brand, saved, project, color, help_title in [
+        ("ja", "パズルクラッカー", "端末に保存済み", "東京の夜景", "色を変更", "使い方"),
+        ("en", "Puzzle Cracker", "Saved locally", "Tokyo Night", "Change color", "Help"),
+        ("zh-CN", "拼图破解器", "本地保存完成", "东京夜景", "修改颜色", "使用帮助"),
+    ]:
+        loc("#language").select_option(lang)
+        expect(loc("html")).to_have_attribute("lang", lang)
+        expect(loc("html")).to_have_attribute("data-color", "#15766f")
+        expect(page).to_have_title(brand)
+        expect(loc(".brand")).to_have_text(brand)
+        expect(loc("#projects")).to_contain_text(project)
+        expect(loc("#saved")).to_have_text(saved)
+        expect(loc("#appearance")).to_have_attribute("aria-label", color)
+        expect(loc("#appearance")).to_have_text("")
+        expect(loc("#projects .sample")).to_have_text("demo")
+        expect(loc("#zoom")).to_have_text("300%")
+        expect(loc(".historyItem.chosen")).to_have_attribute("data-key", selected)
+        expect(loc(".preview img")).to_have_attribute("src", link)
+        expect(loc("#sidebar .where strong")).to_have_text(["11", "31"])
+        expect(loc("#sidebar")).not_to_contain_text(" px")
+        expect(loc("#rates")).to_contain_text("5 / 5")
+        loc("#help").click()
+        expect(loc("#dialog h2")).to_have_text(help_title)
+        page.keyboard.press("Escape")
+        assert page.evaluate("localStorage.getItem('puzzle-locator.workspace')") == snapshot
+    page.remove_listener("request", record)
+    assert not posts
+    loc("#appearance").click()
+    loc("#resetColor").click()
+    loc("#doneColor").click()
+    page.reload(wait_until="domcontentloaded")
+    wait_for_results(page, 5)
+    expect(loc("#language")).to_have_value("zh-CN")
+    expect(loc("#saved")).to_have_text("本地保存完成")
+    print("Transparent logo, English default, Japanese and Chinese, persistence passed", flush=True)
+
+
 def exercise(page: Page, url: str):
     page.goto(url, wait_until="domcontentloaded", timeout=ENGINE_TIMEOUT)
     loc = page.locator
     expect(loc("#viewCount")).to_have_text("3", timeout=ENGINE_TIMEOUT)
     wait_for_results(page, 5)
+    check_languages(page)
     expect(loc("#projects")).to_contain_text("东京夜景")
     assert_center(page, 760, 280, 1)
     check_demo_views(page)
@@ -389,8 +472,15 @@ def exercise(page: Page, url: str):
     before = photo.bounding_box()
     assert "mask" in (photo.get_attribute("style") or "")
     clipped = preview.screenshot()
+    # Use browser time so a slow test machine cannot turn a tap into a hold.
+    page.clock.pause_at(page.evaluate("new Date(Date.now() + 2000).toISOString()"))
     page.mouse.down()
     try:
+        page.clock.run_for(199)
+        assert not preview.evaluate("el => el.classList.contains('show-original')")
+        page.clock.run_for(1)
+        assert preview.evaluate("el => el.classList.contains('show-original')")
+        page.clock.resume()
         expect(preview).to_have_class(re.compile("show-original"))
         assert photo.bounding_box() == before
         assert preview.screenshot() != clipped
@@ -414,7 +504,7 @@ def exercise(page: Page, url: str):
     # The real corner crop has a busy background. The whole rectangle is
     # searched unless the user deliberately limits the query.
     loc("#history [data-key]").nth(3).click()
-    expect(loc(".pressHint")).to_contain_text("使用整张照片搜索")
+    expect(loc(".preview")).to_have_attribute("data-source", "full")
     loc('[data-do="region"]').click()
     loc(".region-editor summary").click()
     fields = loc(".region-numbers input")
@@ -423,7 +513,7 @@ def exercise(page: Page, url: str):
     expect(loc(".region-controls output")).to_contain_text("60 × 64")
     loc('[data-region="apply"]').click()
     wait_for_results(page, 5)
-    expect(loc(".pressHint")).to_contain_text("按整框搜索")
+    expect(loc(".preview")).to_have_attribute("data-source", "region")
     assert_center(page, 40, 632, 2)
     page.reload(wait_until="domcontentloaded")
     wait_for_results(page, 5)
@@ -432,7 +522,7 @@ def exercise(page: Page, url: str):
     loc('[data-region="reset"]').click()
     loc('[data-region="apply"]').click()
     wait_for_results(page, 5)
-    expect(loc(".pressHint")).to_contain_text("使用整张照片搜索")
+    expect(loc(".preview")).to_have_attribute("data-source", "full")
     print("Manual selection, full-frame fallback, persistence and reset passed", flush=True)
 
     loc("#new").click()
@@ -542,6 +632,38 @@ def exercise(page: Page, url: str):
     )
 
 
+def check_touch(page: Page, url: str):
+    """Hold the real cutout on a phone layout and verify that a tap still marks it."""
+    page.clock.install()
+    page.goto(url, wait_until="domcontentloaded", timeout=ENGINE_TIMEOUT)
+    loc = page.locator
+    expect(loc("#rates")).to_contain_text("5 / 5", timeout=ENGINE_TIMEOUT)
+    wait_for_results(page, 5)
+    loc(".historyItem").nth(1).tap()
+    loc("#all").tap()
+    expect(loc("#all")).to_have_attribute("aria-pressed", "true")
+    preview = loc(".preview")
+    expect(preview).to_have_attribute("data-source", "cutout")
+    preview.scroll_into_view_if_needed()
+    box = preview.bounding_box()
+    point = {"x": box["x"] + box["width"] / 2, "y": box["y"] + box["height"] / 2}
+    touch = page.context.new_cdp_session(page)
+    page.clock.pause_at(page.evaluate("new Date(Date.now() + 2000).toISOString()"))
+    touch.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [point]})
+    page.clock.run_for(199)
+    assert not preview.evaluate("el => el.classList.contains('show-original')")
+    page.clock.run_for(1)
+    assert preview.evaluate("el => el.classList.contains('show-original')")
+    touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    page.clock.run_for(80)
+    assert not preview.evaluate("el => el.classList.contains('show-original')")
+    assert loc("#all").get_attribute("aria-pressed") == "true"
+    page.clock.resume()
+    preview.tap()
+    expect(loc("#all")).to_have_attribute("aria-pressed", "false")
+    print("Touch hold at 200 ms, release and single tap passed", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", default="http://127.0.0.1:8766/")
@@ -557,10 +679,20 @@ def main():
         browser = playwright.chromium.launch(channel="msedge", headless=True)
         context = browser.new_context(viewport={"width": 1440, "height": 950}, locale="zh-CN")
         page = context.new_page()
+        page.clock.install()
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         try:
             exercise(page, url)
+            mobile = browser.new_context(
+                viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True
+            )
+            try:
+                phone = mobile.new_page()
+                phone.on("pageerror", lambda error: errors.append(str(error)))
+                check_touch(phone, url)
+            finally:
+                mobile.close()
         finally:
             context.close()
             browser.close()

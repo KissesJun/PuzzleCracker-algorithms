@@ -1,10 +1,15 @@
+import { t } from './photo-text.js';
+
 // Keep the upload limits in sync with puzzle_locator/images.py.
 const MAX_BYTES = 20 * 1024 * 1024;
-const HEIC_HELP = '此浏览器无法读取 HEIC 照片，请先在相册中导出为 JPG。';
 
 function checkSize(width, height) {
-  if (Math.min(width, height) < 16 || Math.max(width, height) > 16000 || width * height > 32_000_000) {
-    throw new Error('图片短边至少 16 像素，长边最多 16000 像素，总像素不超过 3200 万。');
+  if (
+    Math.min(width, height) < 16 ||
+    Math.max(width, height) > 16000 ||
+    width * height > 32_000_000
+  ) {
+    throw new Error(t('图片短边至少 16 像素，长边最多 16000 像素，总像素不超过 3200 万。'));
   }
 }
 
@@ -37,12 +42,12 @@ function imageType(data) {
     // An APNG animation control chunk must precede the first image data chunk.
     for (let i = 33; i + 12 <= bytes.length; i += view.getUint32(i) + 12) {
       if (tag(i + 4) === 'IDAT') break;
-      if (tag(i + 4) === 'acTL') throw new Error('请使用静态图片。');
+      if (tag(i + 4) === 'acTL') throw new Error(t('请使用静态图片。'));
     }
     return 'image/png';
   }
   if (tag(0) === 'RIFF' && tag(8) === 'WEBP' && ['VP8 ', 'VP8L', 'VP8X'].includes(tag(12))) {
-    if (tag(12) === 'VP8X' && bytes[20] & 2) throw new Error('请使用静态图片。');
+    if (tag(12) === 'VP8X' && bytes[20] & 2) throw new Error(t('请使用静态图片。'));
     if (bytes.length >= 30) {
       if (tag(12) === 'VP8X') {
         const size = (i) => 1 + view.getUint16(i, true) + bytes[i + 2] * 65536;
@@ -59,7 +64,7 @@ function imageType(data) {
   if (tag(4) === 'ftyp' && ['heic', 'heix', 'mif1', 'hevc', 'hevx'].includes(tag(8))) {
     return 'image/heic';
   }
-  throw new Error('请选择有效的 JPG、PNG 或 WebP 图片。');
+  throw new Error(t('请选择有效的 JPG、PNG 或 WebP 图片。'));
 }
 
 async function jpeg(source, width, height) {
@@ -73,7 +78,7 @@ async function jpeg(source, width, height) {
     if (!blob?.size || blob.size > MAX_BYTES) throw new Error();
     return blob;
   } catch {
-    throw new Error('无法生成照片，请在相册中选择不超过 20 MB 的 JPG 图片。');
+    throw new Error(t('无法生成照片，请在相册中选择不超过 20 MB 的 JPG 图片。'));
   } finally {
     canvas.width = canvas.height = 0;
   }
@@ -93,7 +98,7 @@ export async function searchImage(src, original, region) {
     x + width > photo.naturalWidth ||
     y + height > photo.naturalHeight
   ) {
-    throw new Error('搜索框超出原图或尺寸过小，请重新框选。');
+    throw new Error(t('搜索框超出原图或尺寸过小，请重新框选。'));
   }
   const scale = Math.min(1, 1800 / Math.max(width, height));
   const w = Math.round(width * scale),
@@ -104,7 +109,7 @@ export async function searchImage(src, original, region) {
   try {
     canvas.getContext('2d').drawImage(photo, x, y, width, height, 0, 0, w, h);
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
-    if (!blob) throw new Error('无法读取选区，请缩小范围后重试。');
+    if (!blob) throw new Error(t('无法读取选区，请缩小范围后重试。'));
     return {
       blob,
       mapOutline: (points) =>
@@ -117,7 +122,7 @@ export async function searchImage(src, original, region) {
 
 export async function prepare(blob, name) {
   if (!(blob instanceof Blob) || !blob.size || blob.size > MAX_BYTES) {
-    throw new Error('请选择非空且不超过 20 MB 的图片。');
+    throw new Error(t('请选择非空且不超过 20 MB 的图片。'));
   }
   const type = imageType(await blob.slice(0, 256 * 1024).arrayBuffer());
   const declared = blob.type
@@ -126,9 +131,9 @@ export async function prepare(blob, name) {
     .replace(/^image\/jpg$/, 'image/jpeg')
     .replace(/^image\/heif$/, 'image/heic');
   if (declared && declared !== 'application/octet-stream' && declared !== type) {
-    throw new Error('文件类型与图片内容不符，请重新选择图片。');
+    throw new Error(t('文件类型与图片内容不符，请重新选择图片。'));
   }
-  name = name || blob.name || '相机照片';
+  name = name || blob.name || t('相机照片');
   if (!declared || declared === 'application/octet-stream') blob = blob.slice(0, blob.size, type);
   // Image dimensions include EXIF orientation. For common formats keep the
   // original bytes so the server can apply the same orientation exactly once.
@@ -139,7 +144,11 @@ export async function prepare(blob, name) {
     try {
       await photo.decode();
     } catch {
-      throw new Error(type === 'image/heic' ? HEIC_HELP : '图片损坏或浏览器无法读取，请重新选择。');
+      throw new Error(
+        type === 'image/heic'
+          ? t('此浏览器无法读取 HEIC 照片，请先在相册中导出为 JPG。')
+          : t('图片损坏或浏览器无法读取，请重新选择。'),
+      );
     }
     const { naturalWidth: width, naturalHeight: height } = photo;
     checkSize(width, height);
@@ -177,24 +186,26 @@ function nativeCapture() {
     try {
       input.click();
     } catch {
-      reject(new Error('无法启动系统相机，请从相册选择照片。'));
+      reject(new Error(t('无法启动系统相机，请从相册选择照片。')));
       finish();
     }
   });
 }
 
-const preview = `
-  <section><strong id="cameraTitle">拍摄照片</strong><button type="button" class="outline">取消</button></section>
-  <video muted playsinline aria-label="相机预览"></video>
-  <section><small role="status">请允许浏览器使用相机。</small>
-    <button type="button" class="shutter primary" disabled>拍照</button></section>`;
+function preview() {
+  return `
+  <section><strong id="cameraTitle">${t('拍摄照片')}</strong><button type="button" class="outline">${t('取消')}</button></section>
+  <video muted playsinline aria-label="${t('相机预览')}"></video>
+  <section><small role="status">${t('请允许浏览器使用相机。')}</small>
+    <button type="button" class="shutter primary" disabled>${t('拍照')}</button></section>`;
+}
 
 function desktopCapture() {
   return new Promise((resolve, reject) => {
     const dialog = document.createElement('dialog');
     dialog.className = 'photo-preview';
     dialog.setAttribute('aria-labelledby', 'cameraTitle');
-    dialog.innerHTML = preview;
+    dialog.innerHTML = preview();
     dialog.onclick = (event) => event.stopPropagation();
     const video = dialog.querySelector('video');
     const shutter = dialog.querySelector('.shutter');
@@ -242,18 +253,18 @@ function desktopCapture() {
         if (finished) return stop(stream);
         video.srcObject = stream;
         stream.getVideoTracks()[0].onended = () =>
-          finish(null, new Error('相机已断开，请重新拍照或从相册选择。'));
+          finish(null, new Error(t('相机已断开，请重新拍照或从相册选择。')));
         await video.play();
-        status.textContent = '镜头正对拼图，避开反光和阴影。';
+        status.textContent = t('镜头正对拼图，避开反光和阴影。');
         shutter.disabled = false;
       } catch (error) {
         const cause =
           {
-            NotAllowedError: '相机权限未开启',
-            NotFoundError: '未检测到相机',
-            NotReadableError: '相机可能被其他应用占用',
-          }[error.name] || '相机无法启动';
-        finish(null, new Error(cause + '，请从相册选择照片。'));
+            NotAllowedError: '相机权限未开启，请从相册选择照片。',
+            NotFoundError: '未检测到相机，请从相册选择照片。',
+            NotReadableError: '相机可能被其他应用占用，请从相册选择照片。',
+          }[error.name] || '相机无法启动，请从相册选择照片。';
+        finish(null, new Error(t(cause)));
       }
     }
     open();
@@ -262,7 +273,7 @@ function desktopCapture() {
 
 export async function takePhoto() {
   if (navigator.userActivation && !navigator.userActivation.isActive) {
-    throw new Error('请点击拍照按钮使用相机。');
+    throw new Error(t('请点击拍照按钮使用相机。'));
   }
   if (
     /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
@@ -271,7 +282,7 @@ export async function takePhoto() {
     return nativeCapture();
   }
   if (!navigator.mediaDevices?.getUserMedia) {
-    throw new Error('当前浏览器环境无法使用相机，请使用本机地址打开或从相册选择照片。');
+    throw new Error(t('当前浏览器环境无法使用相机，请使用本机地址打开或从相册选择照片。'));
   }
   return desktopCapture();
 }

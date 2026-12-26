@@ -1,5 +1,6 @@
 const paths = {
   plus: 'M5 12h14M12 5v14',
+  globe: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM2 12h20M12 2C6 7 6 17 12 22C18 17 18 7 12 2Z',
   minus: 'M5 12h14',
   close: 'M6 6l12 12M6 18L18 6',
   down: 'M6 9l6 6 6-6',
