@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import { samplePath } from '../dist/engine.js';
 import { initialize } from '../dist/worker.js';
 import { combine } from '../dist/analysis.mjs';
@@ -97,6 +98,83 @@ test('offline manifest includes the engine and checks every asset against its bu
     assert.ok(manifest[key]);
   }
   for (const [file, integrity] of Object.entries(manifest)) {
-    assert.equal(integrity, 'sha256-' + createHash('sha256').update(read(file)).digest('base64'), file);
+    assert.equal(
+      integrity,
+      'sha256-' + createHash('sha256').update(read(file)).digest('base64'),
+      file,
+    );
   }
+});
+
+test('a palette update reuses verified bytes and never activates an incomplete cache', async () => {
+  const scope = 'https://example.github.io/puzzle/';
+  const oldName = 'puzzle-locator:/puzzle/:old';
+  const entries = { 'theme.js': 'updated', 'runtime/core': 'same', 'logo.svg': 'repaired' };
+  const files = Object.fromEntries(
+    Object.entries(entries).map(([path, data]) => [
+      path,
+      'sha256-' + createHash('sha256').update(data).digest('base64'),
+    ]),
+  );
+  let failed = true;
+  let activated = false;
+  const removed = [];
+  const handlers = {};
+  const copied = [];
+  const previous = {
+    match: (url) => new Response(url.endsWith('/core') ? 'same' : 'stale'),
+  };
+  const next = {
+    put: async (url, response) => copied.push([url, await response.text()]),
+    addAll: (requests) => {
+      assert.deepEqual(
+        Array.from(requests, (request) => request.url),
+        [scope + 'theme.js', scope + 'logo.svg'],
+      );
+      for (const request of requests)
+        assert.equal(request.integrity, files[request.url.slice(scope.length)]);
+      if (failed) throw new Error('offline');
+    },
+  };
+  runInNewContext(readFileSync(new URL('./service-worker.js', import.meta.url), 'utf8'), {
+    VERSION: 'new',
+    FILES: files,
+    URL,
+    Request,
+    crypto,
+    btoa,
+    caches: {
+      keys: () => ['puzzle-locator:/other/:old', oldName],
+      open: (name) => (name === oldName ? previous : next),
+      delete: (name) => removed.push(name),
+    },
+    self: {
+      registration: { scope },
+      addEventListener: (event, handler) => {
+        handlers[event] = handler;
+      },
+      skipWaiting: () => {
+        activated = true;
+      },
+      clients: { claim() {} },
+    },
+  });
+  async function dispatch(name) {
+    let pending;
+    handlers[name]({
+      waitUntil: (promise) => {
+        pending = promise;
+      },
+    });
+    await pending;
+  }
+  await assert.rejects(dispatch('install'), /offline/);
+  assert.equal(activated, false);
+  assert.deepEqual(removed, ['puzzle-locator:/puzzle/:new']);
+  assert.deepEqual(copied, [[scope + 'runtime/core', 'same']]);
+  failed = false;
+  await dispatch('install');
+  assert.equal(activated, true);
+  await dispatch('activate');
+  assert.deepEqual(removed, ['puzzle-locator:/puzzle/:new', oldName]);
 });

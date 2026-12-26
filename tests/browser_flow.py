@@ -41,21 +41,52 @@ def assert_mobile_width(page: Page):
 
 
 def check_appearance(page: Page, width: int):
-    """Switch both ways with a non-default selection and its fused position visible."""
+    """Recolor the classic controls without changing the puzzle or the photographs."""
     loc = page.locator
     toggle = loc("#appearance")
+    picker = loc("#colorPicker")
+    default, teal, custom = "#215995", "#15766f", "#7c3982"
+    paint = {}
     selected = loc("#history .chosen").get_attribute("data-key")
     history = loc("#history [data-key]").all_text_contents()
     result = loc("#sidebar .where, #sidebar .subline, #sidebar .scores").all_text_contents()
     assert selected and len(history) == 5 and len(result) == 3
 
-    def verify(theme):
-        expect(loc("html")).to_have_attribute("data-theme", theme)
+    def photo_hashes():
+        # Reload creates new blob URLs. Compare the original bytes of all five photos.
+        return loc("#history .thumb img").evaluate_all(
+            """images => Promise.all(images.map(async img => {
+                if (!img.src.startsWith('blob:')) throw Error('Expected a local image');
+                const bytes = await (await fetch(img.src)).arrayBuffer();
+                return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
+            }))"""
+        )
+
+    originals = photo_hashes()
+
+    def verify(color, zoomed=True):
+        expect(loc("html")).to_have_attribute("data-theme", "classic")
+        expect(loc("html")).to_have_attribute("data-color", color)
         expect(toggle).to_be_visible()
+        expect(toggle).to_have_attribute("aria-label", "修改颜色")
         expect(toggle).to_be_in_viewport()
+        if zoomed:
+            expect(loc("#zoom")).to_have_text("300%")
         expect(loc("#history .chosen")).to_have_attribute("data-key", selected)
         expect(loc("#sidebar .preview img")).to_have_attribute("alt", "蓝色单片")
+        source = loc("#history .chosen .thumb img").get_attribute("src")
+        expect(loc("#sidebar .preview img")).to_have_attribute("src", source)
         expect(loc("#history .thumb img")).to_have_count(5)
+        assert photo_hashes() == originals
+        # A global hue filter would recolor the board and invalidate visual comparisons.
+        filters = loc("#map, #sidebar .preview img, #history .thumb img").evaluate_all(
+            """nodes => nodes.flatMap(node => {
+                const filters = [];
+                for (; node; node = node.parentElement) filters.push(getComputedStyle(node).filter);
+                return filters;
+            })"""
+        )
+        assert not any("hue-rotate" in value for value in filters), filters
         expect(loc("#pieceCount")).to_have_text("5")
         expect(loc("#viewCount")).to_have_text("3")
         expect(loc("#rates")).to_contain_text("5 / 5")
@@ -64,7 +95,14 @@ def check_appearance(page: Page, width: int):
         content, viewport = page.evaluate(
             "() => [document.documentElement.scrollWidth, innerWidth]"
         )
-        assert content <= viewport == width, (theme, content, viewport)
+        assert content <= viewport == width, (color, content, viewport)
+        primary = loc("#sidebar .primary")
+        expect(primary).to_have_css("box-shadow", re.compile("inset"))
+        expect(loc(".toolbar")).to_have_css("background-image", re.compile("repeating-linear-gradient"))
+        gradient = primary.evaluate("el => getComputedStyle(el).backgroundImage")
+        assert "linear-gradient(" in gradient, gradient
+        assert paint.setdefault(color, gradient) == gradient, color
+        assert len(set(paint.values())) == len(paint), "The button paint did not change"
         for selector, limit in ((".card", 12), (".primary", 8)):
             page.wait_for_function(
                 """([selector, limit]) => {
@@ -81,26 +119,62 @@ def check_appearance(page: Page, width: int):
                 timeout=5000,
             )
 
-    # Selecting piece 05 scrolls the history into view on short displays.
-    page.mouse.move(0, 0)
-    toggle.scroll_into_view_if_needed()
-    verify("classic")
-    button = loc("#sidebar .primary")
-    colors = "el => [getComputedStyle(el).backgroundColor, getComputedStyle(el).backgroundImage]"
-    enamel = button.evaluate(colors)
-    for theme in ("blue", "classic"):
+    def open_picker():
+        toggle.click()
+        expect(picker).to_be_visible()
+        bounds = picker.bounding_box()
+        assert 0 <= bounds["x"] and bounds["x"] + bounds["width"] <= width, bounds
+
+    def focus():
         loc('[data-do="focus"]').click()
         expect(loc("#zoom")).to_have_text("300%")
-        toggle.click()
-        verify(theme)
-        expect(loc("#zoom")).to_have_text("300%")
+
+    def reload_color(color):
+        expect(picker).to_be_hidden()
+        verify(color)
         page.reload(wait_until="domcontentloaded")
         wait_for_results(page, 5)
         toggle.scroll_into_view_if_needed()
-        verify(theme)
-        # The visible control must change paint as well as the HTML attribute.
-        assert (button.evaluate(colors) == enamel) == (theme == "classic"), theme
-    print(f"Theme, reload, dimensions and matching state passed at {width}px", flush=True)
+        verify(color, zoomed=False)
+
+    # Selecting piece 05 scrolls the history into view on short displays.
+    page.mouse.move(0, 0)
+    toggle.scroll_into_view_if_needed()
+    verify(default, zoomed=False)
+    focus()
+    open_picker()
+    picker.locator(f'button[data-color="{teal}"]').click()
+    verify(teal)
+    page.keyboard.press("Escape")
+    reload_color(teal)
+
+    focus()
+    open_picker()
+    field = loc("#customColor")
+    expect(field).to_have_attribute("type", "color")
+    field.evaluate(
+        """(input, value) => {
+            input.value = value;
+            input.dispatchEvent(new Event('input', {bubbles: true}));
+            input.dispatchEvent(new Event('change', {bubbles: true}));
+        }""",
+        custom,
+    )
+    verify(custom)
+    loc("#doneColor").click()
+    reload_color(custom)
+
+    focus()
+    open_picker()
+    page.mouse.click(2, 2)
+    expect(picker).to_be_hidden()
+    verify(custom)
+    open_picker()
+    loc("#resetColor").click()
+    verify(default)
+    loc("#doneColor").click()
+    reload_color(default)
+    print(f"Color picker, persistence, material and matching state passed at {width}px", flush=True)
 
 
 def assert_full_frame(page: Page):

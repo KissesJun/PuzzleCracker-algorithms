@@ -440,6 +440,247 @@
 [data-theme='classic'] .floating:focus-visible {
   outline-color: #fff;
 }
+
+/* Keep the gloss, texture and dimensions fixed. Repaint only the controls.
+   The reference photos, canvas and view annotations never inherit a filter. */
+:root[data-color]:not([data-color='#215995']) {
+  --accent: color-mix(in srgb, var(--tone) 90%, #101721);
+  --ink: color-mix(in srgb, var(--tone) 20%, #182231);
+  --sub: color-mix(in srgb, var(--tone) 28%, #505967);
+  --muted: color-mix(in srgb, var(--tone) 25%, #606976);
+  --line: color-mix(in srgb, var(--tone) 22%, #f3f6f9);
+  --panel-border: color-mix(in srgb, var(--tone) 40%, #c9d0d8);
+  --tint: color-mix(in srgb, var(--tone) 10%, white);
+  --bg: color-mix(in srgb, var(--tone) 22%, white);
+  --paper:
+    linear-gradient(112deg, #ffffffbb, transparent 55%),
+    linear-gradient(#f6f7f8, white 32%, #f7f8f9 95%, var(--tint));
+  --steel-face:
+    var(--brushed), linear-gradient(108deg, #ffffff7a, transparent 38%, #ffffff5c 66%, transparent),
+    linear-gradient(
+      #f6f8fb,
+      color-mix(in srgb, var(--tone) 12%, #eef1f5) 55%,
+      color-mix(in srgb, var(--tone) 17%, #e0e5ea) 96%,
+      var(--tint)
+    );
+  --sheen: color-mix(in srgb, var(--paint) 64%, white);
+  --body-color: color-mix(in srgb, var(--tone) 93%, #646970);
+  --bright: color-mix(in srgb, var(--tone) 85%, white);
+  --dark: color-mix(in srgb, var(--tone) 80%, black);
+  --primary-face: linear-gradient(
+    var(--sheen),
+    var(--bright) 17%,
+    var(--tone) 46%,
+    var(--dark) 49%,
+    var(--tone) 77%,
+    var(--bright)
+  );
+  --primary-border: var(--dark);
+  --primary-shadow:
+    inset 0 1px #fffd, inset 0 -1px #ffffff80, 0 1px var(--dark), 0 2px 4px #0b1d2e48;
+  --nav-face: linear-gradient(
+    color-mix(in srgb, var(--tone) 50%, white),
+    var(--bright) 46%,
+    var(--tone) 49%,
+    var(--dark)
+  );
+  --raised-text: 0 -1px 0 #071326c9, 0 1px 1px #0002;
+  --toolbar-face: linear-gradient(#636f7dee, #455362f2 46%, #202d3bee 49%, #303d4ded);
+}
+:root[data-color]:not([data-color='#215995']) body {
+  background:
+    radial-gradient(ellipse 95% 88% at 50% 0%, #ffffff55, transparent 79%),
+    repeating-linear-gradient(90deg, #fff2 0 1px, transparent 1px 5px, #24334214 5px 6px),
+    linear-gradient(color-mix(in srgb, var(--tone) 26%, #e8edf3), var(--tint) 90%);
+}
+:root[data-color]:not([data-color='#215995']) header {
+  background:
+    linear-gradient(97deg, #ffffff0a, #ffffff15 30%, transparent 70%),
+    linear-gradient(
+      color-mix(in srgb, var(--tone) 50%, white),
+      var(--bright) 10%,
+      var(--body-color) 47%,
+      var(--tone) 49%,
+      var(--dark) 98%
+    );
+  border-color: var(--dark);
+}
+:root[data-color]:not([data-color='#215995']) :is(#new, #appearance, #help) {
+  border-color: var(--dark);
+}
+:root[data-color]:not([data-color='#215995'])
+  :is(
+    .tabs button.active,
+    .historyItem.chosen,
+    .viewRow.chosen,
+    [aria-pressed='true'] .switch,
+    .meter i
+  ) {
+  background: var(--primary-face);
+  border-color: var(--dark);
+  box-shadow: var(--primary-shadow);
+}
+:root[data-color]:not([data-color='#215995']) .tabs button.active {
+  box-shadow:
+    inset 0 2px 4px #0005,
+    0 0 0 1px var(--dark);
+}
+:root[data-color]:not([data-color='#215995']) .pill.found {
+  background: linear-gradient(white, var(--tint));
+  color: var(--accent);
+  border-color: var(--panel-border);
+}
+:root[data-color]:not([data-color='#215995']) .header .sample {
+  background: #06101e50;
+  border-color: var(--dark);
+}
+:root[data-color]:not([data-color='#215995']) :is(.review [aria-pressed='true'], .moreItem) {
+  background: var(--tint);
+  border-color: var(--tone);
+  box-shadow: var(--bezel);
+}
+
+.color-anchor {
+  position: relative;
+  flex: none;
+}
+#appearance[aria-expanded='true'] {
+  box-shadow:
+    inset 0 2px 6px #071931a3,
+    0 1px #ffffff91;
+}
+#colorPicker {
+  position: absolute;
+  top: calc(100% + 10px);
+  z-index: 12;
+  width: min(346px, 100vw - 20px);
+  border: 1px solid var(--panel-border);
+  border-radius: 9px;
+  color: var(--ink);
+  background: var(--paper);
+  box-shadow:
+    var(--panel-shadow),
+    0 12px 32px #0a234e42;
+}
+#colorPicker::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  position: absolute;
+  left: var(--tip);
+  top: -1px;
+  transform: translate(-50%, -50%) rotate(45deg);
+  border-top: 1px solid var(--panel-border);
+  border-left: 1px solid var(--panel-border);
+  background: #f6f9fd;
+}
+.color-head,
+.color-tools,
+.color-native {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.color-head {
+  position: relative;
+  border-radius: 8px 8px 0 0;
+  border-bottom: 1px solid var(--panel-border);
+  background: var(--steel-face);
+  box-shadow: var(--steel-edge);
+  padding: 8px 12px;
+}
+.color-head h2 {
+  font-size: 15px;
+  text-shadow: 0 1px white;
+}
+#colorName {
+  color: var(--sub);
+  font-size: 12px;
+  flex: 1;
+}
+#colorPicker button {
+  min-height: 33px;
+  padding: 4px 11px;
+  font-size: 13px;
+}
+#swatches {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 7px;
+  padding: 16px 12px 15px;
+}
+#swatches button {
+  padding: 0;
+  height: 38px;
+  border: 1px solid #0004;
+  background: linear-gradient(#fff6, #fff2 46%, transparent 49%, #0002 90%, #fff2), var(--chip);
+  box-shadow:
+    inset 0 1px #ffffff87,
+    0 1px 2px #172e524d;
+}
+#swatches [aria-pressed='true'] {
+  box-shadow:
+    inset 0 2px 5px #0005,
+    0 0 0 2px white,
+    0 0 0 4px var(--chip);
+}
+#swatches [aria-pressed='true']::after {
+  content: '';
+  width: 7px;
+  height: 14px;
+  transform: translateY(-2px) rotate(45deg);
+  border: solid white;
+  border-width: 0 3px 3px 0;
+}
+#colorPicker :focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+.color-tools {
+  border-top: 1px solid var(--line);
+  padding: 11px 12px 13px;
+  font-size: 13px;
+}
+.color-native {
+  margin: 0;
+  cursor: pointer;
+  gap: 5px;
+  white-space: nowrap;
+}
+#colorPicker input {
+  margin: 0;
+  height: 35px;
+}
+#customColor {
+  width: 36px;
+  padding: 3px;
+  cursor: pointer;
+  background: var(--button-face);
+}
+#customColor::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+#customColor::-webkit-color-swatch {
+  border: 1px solid #0003;
+  border-radius: 3px;
+}
+#hexColor {
+  width: 96px;
+  padding: 4px 6px;
+  font:
+    16px/1.2 Consolas,
+    monospace;
+  text-align: center;
+  text-transform: uppercase;
+}
+#hexColor[aria-invalid='true'] {
+  border-color: #ac3131;
+}
+#colorPicker #resetColor {
+  margin-left: auto;
+  color: var(--accent);
+  text-shadow: 0 1px white;
+}
 @media (max-height: 840px) and (min-width: 901px) {
   :root[data-theme='classic'] {
     --side-y: 16px;
